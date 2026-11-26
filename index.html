@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#123b2f">
+  <meta name="application-name" content="MRB Transports">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="MRB Transports">
+  <meta name="description" content="A simple, mobile-friendly LPG transport and cylinder stock manager.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="favicon.svg">
+  <link rel="manifest" href="manifest.webmanifest">
+  <title>MRB Transports | Cylinder & Trip Manager</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="mobile.css?v=4">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Main navigation">
+      <a class="brand" href="#home" aria-label="MRB Transports home">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M13 13h22v25H13zM18 8h12v5H18zM17 19h14M17 25h14M17 31h9"/><path d="M7 38h34"/></svg></span>
+        <span><strong>MRB</strong><small>TRANSPORTS</small></span>
+      </a>
+      <nav class="nav-links">
+        <a class="nav-link active" href="#home" data-section="home"><span>⌂</span> Home</a>
+        <a class="nav-link" href="#trips" data-section="trips"><span>↗</span> Trips</a>
+        <a class="nav-link" href="#stock" data-section="stock"><span>▤</span> MRB Stocks</a>
+        <a class="nav-link" href="#franchises" data-section="franchises"><span>♧</span> Franchises</a>
+        <a class="nav-link" href="#rents" data-section="rents"><span>₹</span> Rent</a>
+        <a class="nav-link" href="#trucks" data-section="trucks"><span>▰</span> Trucks</a>
+      </nav>
+      <div class="sidebar-bottom"><span class="status-dot"></span><span>Saved on this device</span></div>
+    </aside>
+
+    <main class="main-content" id="home">
+      <header class="topbar">
+        <div class="mobile-brand"><span class="brand-mark small" aria-hidden="true">M</span><strong>MRB Transports</strong></div>
+        <div class="today-label"><span class="sun-icon" aria-hidden="true">☀</span><span id="todayText">Good day</span></div>
+        <button class="button button-light top-stock" id="openStock"><span aria-hidden="true">✎</span> Edit MRB stocks</button>
+        <button class="button button-primary top-add" id="openTripTop"><span aria-hidden="true">＋</span> Add trip</button>
+      </header>
+
+      <section class="welcome-row">
+        <div><p class="eyebrow">YOUR TRANSPORT BUSINESS</p><h1>Good to see you<span class="period">.</span></h1><p class="muted">Here is what is happening with your cylinders today.</p></div>
+        <div class="date-chip"><span class="calendar-icon" aria-hidden="true">▦</span><span id="dateChip"></span></div>
+      </section>
+
+      <section class="stats-grid" aria-label="Business summary">
+        <article class="stat-card stock-card"><div class="stat-top"><span class="stat-icon green" aria-hidden="true">▤</span><span class="stat-label">MY EMPTY CYLINDERS</span></div><strong class="stat-value" id="totalEmpty">0</strong><span class="stat-note">Across all sizes</span><span class="stat-decor" aria-hidden="true">▤</span></article>
+        <article class="stat-card"><div class="stat-top"><span class="stat-icon orange" aria-hidden="true">↗</span><span class="stat-label">TRIPS</span></div><strong class="stat-value" id="tripCount">0</strong><span class="stat-note">In selected dates</span></article>
+        <article class="stat-card"><div class="stat-top"><span class="stat-icon blue" aria-hidden="true">♧</span><span class="stat-label">FRANCHISES</span></div><strong class="stat-value" id="franchiseCount">0</strong><span class="stat-note">Places you deliver to</span></article>
+        <article class="stat-card"><div class="stat-top"><span class="stat-icon violet" aria-hidden="true">₹</span><span class="stat-label">TRIP RENT</span></div><strong class="stat-value" id="rentTotal">₹0</strong><span class="stat-note">For selected dates</span></article>
+      </section>
+
+      <section class="content-grid">
+        <article class="panel recent-panel" id="trips">
+          <div class="panel-heading"><div><p class="eyebrow">KEEP THINGS MOVING</p><h2>Recent trips</h2></div><div class="heading-actions"><button class="text-button" id="viewAllTrips">See all <span aria-hidden="true">→</span></button><button class="icon-button page-expand" data-open-section="trips" title="Open trips full page" aria-label="Open trips full page">↗</button></div></div>
+          <div class="filter-row"><label class="filter-label" for="dateFilter">Show trips for</label><input type="date" id="dateFilter"><button class="button button-light button-small" id="clearFilter">All dates</button><button class="button button-light button-small export-button" id="exportCsv"><span aria-hidden="true">⇩</span> Download CSV</button></div>
+          <div class="trip-list" id="tripList" aria-live="polite"></div>
+          <div class="empty-state hidden" id="emptyTrips"><span class="empty-icon" aria-hidden="true">↗</span><h3>No trips to show</h3><p>Add your first trip to start tracking cylinders.</p><button class="button button-primary" id="emptyAddTrip">＋ Add a trip</button></div>
+        </article>
+
+        <aside class="panel stock-panel" id="stock">
+          <div class="panel-heading"><div><p class="eyebrow">CENTRAL INVENTORY</p><h2>MRB Stocks</h2></div><div class="heading-actions"><button class="button button-light button-small" id="transferMrb">⇄ Transfer</button><button class="icon-button page-expand" data-open-section="stock" title="Open MRB Stocks full page" aria-label="Open MRB Stocks full page">↗</button></div></div>
+          <p class="stock-help">Central totals, franchise allocations, returns, and available MRB cylinders.</p>
+          <div class="stock-list" id="stockList"></div>
+          <div class="stock-foot"><span>All sizes</span><strong id="stockTotalSide">0 cylinders</strong></div>
+          <h3 class="history-heading">Franchise MRB stock</h3>
+          <div class="rent-table-wrap"><table class="rent-table"><thead><tr><th>Franchise</th><th>Cylinder</th><th>Holding</th></tr></thead><tbody id="franchiseStockList"></tbody></table></div>
+          <h3 class="history-heading">Stock movement history</h3>
+          <div class="rent-table-wrap"><table class="rent-table"><thead><tr><th>Date</th><th>Movement</th><th>Franchise</th><th>Cylinder</th><th>Quantity</th><th>Reference</th></tr></thead><tbody id="stockHistoryList"></tbody></table></div>
+        </aside>
+      </section>
+
+      <section class="panel franchise-panel" id="franchises">
+        <div class="panel-heading"><div><p class="eyebrow">YOUR PARTNERS</p><h2>Franchises</h2></div><div class="heading-actions"><button class="icon-button page-expand" data-open-section="franchises" title="Open franchises full page" aria-label="Open franchises full page">↗</button><button class="button button-light button-small" id="openFranchise"><span aria-hidden="true">＋</span> Add franchise</button></div></div>
+        <div class="franchise-grid" id="franchiseList"></div>
+      </section>
+      <section class="panel rent-panel" id="rents">
+        <div class="panel-heading"><div><p class="eyebrow">FRANCHISE RATES</p><h2>Rent per cylinder</h2></div><div class="heading-actions"><button class="icon-button page-expand" data-open-section="rents" title="Open rent full page" aria-label="Open rent full page">↗</button><button class="button button-light button-small" id="openRent"><span aria-hidden="true">＋</span> Set rent</button></div></div>
+        <p class="stock-help">A new rate starts on the date you choose. Older trips keep their old rate.</p>
+        <div class="rent-table-wrap"><table class="rent-table"><thead><tr><th>Franchise</th><th>4 Kg</th><th>12 Kg</th><th>17 Kg</th><th>21 Kg</th><th>33 Kg</th></tr></thead><tbody id="rentList"></tbody></table></div>
+        <h3 class="history-heading">Past rent changes</h3>
+        <div class="rent-table-wrap"><table class="rent-table"><thead><tr><th>Starts from</th><th>Franchise</th><th>4 Kg</th><th>12 Kg</th><th>17 Kg</th><th>21 Kg</th><th>33 Kg</th><th>Action</th></tr></thead><tbody id="rentHistoryList"></tbody></table></div>
+        <h3 class="history-heading">Rent edit audit</h3>
+        <div class="rent-table-wrap"><table class="rent-table"><thead><tr><th>Changed</th><th>Franchise</th><th>Effective from</th><th>Previous rates</th><th>Updated rates</th></tr></thead><tbody id="rentAuditList"></tbody></table></div>
+      </section>
+      <section class="panel truck-panel" id="trucks">
+        <div class="panel-heading"><div><p class="eyebrow">VEHICLES & REMINDERS</p><h2>Truck management</h2></div><div class="heading-actions"><button class="icon-button page-expand" data-open-section="trucks" title="Open trucks full page" aria-label="Open trucks full page">↗</button><button class="button button-light button-small" id="openTruck"><span aria-hidden="true">＋</span> Add truck</button></div></div>
+        <p class="stock-help">Save each truck’s FC, insurance, and pollution certificate dates. Turn reminders on for expiry alerts.</p>
+        <div id="truckReminderBanner" class="truck-reminder-banner hidden" role="status"></div>
+        <div id="truckList" class="truck-grid"></div>
+      </section>
+      <footer class="app-footer"><span>MRB Transports</span><span><span class="status-dot"></span> Your data stays on this device</span></footer>
+    </main>
+  </div>
+
+  <main class="main-content trip-page hidden" id="tripPage" aria-live="polite">
+    <header class="trip-page-header"><button class="button button-light" id="backToDashboard"><span aria-hidden="true">←</span> All trips</button><span class="trip-page-brand">MRB Transports</span></header>
+    <section id="tripPageContent"></section>
+  </main>
+
+  <main class="section-page hidden" id="sectionPage" aria-live="polite">
+    <header class="section-page-header"><button class="button button-light" id="backFromSection"><span aria-hidden="true">←</span> Dashboard</button><div class="section-header-actions"><button class="button button-light button-small hidden" id="sectionStockEdit">✎ Edit MRB stocks</button><span class="trip-page-brand">MRB Transports</span></div></header>
+    <section class="section-page-content"><div class="section-page-title"><p class="eyebrow" id="sectionPageEyebrow">MRB TRANSPORTS</p><h1 id="sectionPageTitle"></h1></div><div id="sectionPageBody"></div></section>
+  </main>
+
+  <dialog class="modal" id="tripModal">
+    <form id="tripForm" method="dialog">
+      <div class="modal-heading"><div><p class="eyebrow">NEW DELIVERY</p><h2>Add a trip</h2></div><button class="close-button" type="button" data-close="tripModal" aria-label="Close">×</button></div>
+      <div class="form-grid">
+        <label>Trip date<input type="date" name="date" id="tripDate" required></label>
+        <label>Driver name<input name="driver" placeholder="e.g. Ramesh" required></label>
+        <label>Truck number<input name="truck" list="truckChoices" placeholder="e.g. KA 01 AB 1234" required><datalist id="truckChoices"></datalist></label>
+      </div>
+      <div class="load-heading"><div><h3>Franchise loads</h3><p>Add a franchise and enter cylinder counts.</p></div></div>
+      <div id="tripFranchiseLoads" class="trip-franchise-loads"></div>
+      <button class="button button-light button-small add-franchise-load" id="addTripFranchise" type="button">＋ Add another franchise</button>
+      <div class="modal-note"><span aria-hidden="true">ⓘ</span> MRB loaded reduces central availability; MRB returned restores it. My Empty continues to update your existing empty stock.</div>
+      <div class="modal-actions"><button class="button button-light" type="button" data-close="tripModal">Cancel</button><button class="button button-primary" type="submit">Save trip <span aria-hidden="true">→</span></button></div>
+    </form>
+  </dialog>
+
+  <dialog class="modal compact-modal" id="rentModal">
+    <form id="rentForm" method="dialog">
+      <div class="modal-heading"><div><p class="eyebrow">RATE CHANGE</p><h2>Set franchise rent</h2></div><button class="close-button" type="button" data-close="rentModal" aria-label="Close">×</button></div>
+      <label>Franchise<select name="franchiseId" id="rentFranchise" required></select></label>
+      <label>Starts from<input type="date" name="effectiveDate" id="rentDate" required></label>
+      <p class="rent-form-hint">Rent in rupees for one cylinder. Leave a size blank if it has no rent.</p>
+      <div id="rentInputs" class="stock-inputs"></div>
+      <div class="modal-actions"><button class="button button-light" type="button" data-close="rentModal">Cancel</button><button class="button button-primary" type="submit">Save rates</button></div>
+    </form>
+  </dialog>
+
+  <dialog class="modal compact-modal" id="stockModal">
+    <form id="stockForm" method="dialog">
+      <div class="modal-heading"><div><p class="eyebrow">YOUR CYLINDERS</p><h2>Edit MRB stocks</h2></div><button class="close-button" type="button" data-close="stockModal" aria-label="Close">×</button></div>
+      <p class="stock-help">Set central MRB totals. Totals cannot be reduced below current allocations; each change is audited.</p>
+      <div id="stockInputs" class="stock-inputs"></div>
+      <div class="modal-actions"><button class="button button-light" type="button" data-close="stockModal">Cancel</button><button class="button button-primary" type="submit">Save MRB stocks</button></div>
+    </form>
+  </dialog>
+
+  <dialog class="modal compact-modal" id="transferModal">
+    <form id="transferForm" method="dialog">
+      <div class="modal-heading"><div><p class="eyebrow">FRANCHISE STOCK</p><h2>Transfer MRB cylinders</h2></div><button class="close-button" type="button" data-close="transferModal" aria-label="Close">×</button></div>
+      <label>From franchise<select name="fromFranchiseId" id="transferFrom" required></select></label>
+      <label>To franchise<select name="toFranchiseId" id="transferTo" required></select></label>
+      <label>Cylinder size<select name="size" required><option value="">Choose size</option><option value="4">4 Kg</option><option value="12">12 Kg</option><option value="17">17 Kg</option><option value="21">21 Kg</option><option value="33">33 Kg</option></select></label>
+      <label>Quantity<input name="quantity" type="number" min="1" step="1" required></label>
+      <label>Reference <span class="optional">(optional)</span><input name="reference" maxlength="100"></label>
+      <div class="modal-actions"><button class="button button-light" type="button" data-close="transferModal">Cancel</button><button class="button button-primary" type="submit">Save transfer</button></div>
+    </form>
+  </dialog>
+
+  <dialog class="modal compact-modal" id="truckModal">
+    <form id="truckForm" method="dialog">
+      <div class="modal-heading"><div><p class="eyebrow">TRUCK DETAILS</p><h2 id="truckModalTitle">Add truck</h2></div><button class="close-button" type="button" data-close="truckModal" aria-label="Close">×</button></div>
+      <label>Truck number<input name="number" placeholder="e.g. KA 01 AB 1234" required></label>
+      <div class="form-grid truck-date-grid"><label>FC valid until<input name="fcDate" type="date" required></label><label>Insurance valid until<input name="insuranceDate" type="date" required></label><label>Pollution valid until<input name="pollutionDate" type="date" required></label></div>
+      <label class="reminder-choice"><input type="checkbox" name="reminders" checked> Remind me before dates expire</label>
+      <div class="modal-actions"><button class="button button-light" type="button" data-close="truckModal">Cancel</button><button class="button button-primary" type="submit">Save truck</button></div>
+    </form>
+  </dialog>
+
+  <dialog class="modal compact-modal" id="franchiseModal">
+    <form id="franchiseForm" method="dialog">
+      <div class="modal-heading"><div><p class="eyebrow">FRANCHISE DETAILS</p><h2 id="franchiseModalTitle">Add a franchise</h2></div><button class="close-button" type="button" data-close="franchiseModal" aria-label="Close">×</button></div>
+      <label>Franchise name<input name="name" placeholder="e.g. Green Valley Store" required></label>
+      <label>Phone number <span class="optional">(optional)</span><input name="phone" type="tel" placeholder="e.g. 98765 43210"></label>
+      <div class="modal-actions"><button class="button button-light" type="button" data-close="franchiseModal">Cancel</button><button class="button button-primary" type="submit">Save franchise</button></div>
+    </form>
+  </dialog>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>

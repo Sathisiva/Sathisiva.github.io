@@ -1,0 +1,20 @@
+{
+  "id": "./",
+  "name": "MRB Transports Stock Manager",
+  "short_name": "MRB Transports",
+  "description": "Manage transport trips, MRB stock, franchises, rent, and truck expiry reminders.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f5f7f5",
+  "theme_color": "#123b2f",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

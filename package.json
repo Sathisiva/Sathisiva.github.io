@@ -1,0 +1,9 @@
+{
+  "name": "mrb-transports-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Static web app for MRB Transports",
+  "scripts": {
+    "build": "node scripts/prepare-web.mjs"
+  }
+}
