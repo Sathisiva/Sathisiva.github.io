@@ -18,17 +18,18 @@ The workflow builds only the browser app into `dist`. It does not publish Supaba
 
 Complete this one-time setup before signing in. GitHub Pages alone cannot provide authentication or shared data.
 
-1. Create a Supabase project and open its **SQL Editor**. Run [`supabase/migrations/20261126000000_auth_and_section_permissions.sql`](./supabase/migrations/20261126000000_auth_and_section_permissions.sql).
-2. In Supabase **Authentication → Providers**, enable email/password sign-in and disable public sign-ups. In **URL Configuration**, set the site URL and allowed redirect URL to `https://sathisiva.github.io/`.
-3. Create or invite the first administrator from **Authentication → Users**. In the SQL Editor, replace the example address below with that administrator's email and run:
+1. Create a Supabase project and open its **SQL Editor**. Run [`supabase/migrations/20261126000000_auth_and_section_permissions.sql`](./supabase/migrations/20261126000000_auth_and_section_permissions.sql), then [`supabase/migrations/20261126170000_username_auth.sql`](./supabase/migrations/20261126170000_username_auth.sql).
+2. In Supabase **Authentication → Providers**, enable email/password authentication and disable public sign-ups. In **URL Configuration**, set the site URL and allowed redirect URL to `https://sathisiva.github.io/`.
+3. Create the first administrator in **Authentication → Users** using the internal Auth email `sathi@users.mrb-transports.invalid` and a strong password; make sure the user is confirmed. This address is only an internal username mapping, not a real mailbox. In the SQL Editor, replace `sathi` below if you choose a different username, then run:
 
    ```sql
-   insert into public.profiles (user_id, email, is_admin, permissions)
-   select id, email, true, array['trips', 'stock', 'franchises', 'rents', 'trucks']::text[]
+   insert into public.profiles (user_id, email, username, is_admin, permissions)
+   select id, email, 'sathi', true, array['trips', 'stock', 'franchises', 'rents', 'trucks']::text[]
    from auth.users
-   where lower(email) = lower('admin@example.com')
+   where lower(email) = lower('sathi@users.mrb-transports.invalid')
    on conflict (user_id) do update
    set email = excluded.email,
+       username = excluded.username,
        is_admin = true,
        permissions = excluded.permissions;
    ```
@@ -37,23 +38,25 @@ Complete this one-time setup before signing in. GitHub Pages alone cannot provid
 
    ```powershell
    npx supabase login
-   npx supabase link --project-ref YOUR_PROJECT_REF
+   npx supabase link --project-ref ydvsvjbfcfbumdwjjqdr
    npx supabase secrets set APP_URL=https://sathisiva.github.io/
    npx supabase functions deploy manage-users
    ```
 
    Supabase supplies its project URL and server keys to Edge Functions. Keep the service-role key on Supabase only; never put it in this repository or GitHub Pages variables.
-5. Add the project URL and publishable key as the GitHub Actions variables listed above, then enable GitHub Pages. Configure a custom SMTP provider in Supabase before inviting users outside the default email-testing limits.
+5. Add the project URL and publishable key as the GitHub Actions variables listed above, then enable GitHub Pages.
 
 ## Accounts and access
 
-- There is no public sign-up form. An administrator signs in and invites users from **Manage users**.
+- Users sign in with a username and password. There is no public sign-up form; an administrator creates usernames, initial passwords, and section permissions from **Manage users**.
+- Supabase Auth requires an email-shaped identity, so the app maps each username to a non-deliverable internal address ending in `@users.mrb-transports.invalid`. No email is sent or needed for routine account creation.
+- Users can change their password while signed in. If they forget it, an administrator must set a new password from **Manage users**; there is no email-based recovery.
 - The administrator grants view access per section: trips/load data, MRB stock, franchise records, rent, and truck documents. Users cannot edit business records; only administrators can.
 - PostgreSQL row-level security protects each section. The browser only hides sections as a convenience; Supabase enforces access for database requests.
 - Trip, rent, and stock records include only the franchise names needed to understand those records. Franchise contact details are available only to users with franchise access.
 - The first administrator is created through the Supabase dashboard and the one-time SQL step above; the website never lets a user promote themselves.
 - On the first administrator sign-in, if this browser has older saved app data and the shared database is empty, the app asks whether to import it. No data is uploaded without confirmation. Choosing not to import starts with empty shared records and leaves the old local copy on that browser.
-- Admin changes sync to the shared Supabase database. Users see only the sections they were granted. Invitees can set their password from the invitation link; the app also supports password reset.
+- Admin changes sync to the shared Supabase database. Users see only the sections they were granted. Passwords are set directly by the administrator and can be changed by users after sign-in.
 
 ## Features
 
@@ -67,6 +70,6 @@ Complete this one-time setup before signing in. GitHub Pages alone cannot provid
 
 ## Data, email, and backups
 
-The shared business data is stored in the Supabase project, not in GitHub or browser storage. Configure Supabase backups and review its access, email, and retention settings before production use. Password reset and invitations require email delivery to be configured. Truck notifications are browser notifications and require the app to be open on the reminder date.
+The shared business data is stored in the Supabase project, not in GitHub or browser storage. Configure Supabase backups and review its access and retention settings before production use. Truck notifications are browser notifications and require the app to be open on the reminder date.
 
 The project has no application build dependencies. The website build requires Node.js and npm; deployment runs automatically on GitHub Actions.

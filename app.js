@@ -4,6 +4,8 @@
   const SIZES = [4, 12, 17, 21, 33];
   const STORE_KEY = 'mrb-transports-v1';
   const SECTIONS = ['trips', 'stock', 'franchises', 'rents', 'trucks'];
+  const AUTH_EMAIL_DOMAIN = 'users.mrb-transports.invalid';
+  const USERNAME_PATTERN = /^[a-z0-9][a-z0-9._-]{2,31}$/;
   const $ = (selector) => document.querySelector(selector);
   const $$ = (selector) => [...document.querySelectorAll(selector)];
   let supabaseClient = null;
@@ -228,7 +230,7 @@
     try {
       const { data: profile, error: profileError } = await supabaseClient
         .from('profiles')
-        .select('user_id,email,is_admin,permissions')
+        .select('user_id,username,is_admin,permissions')
         .eq('user_id', user.id)
         .single();
       if (profileError) throw profileError;
@@ -257,7 +259,7 @@
         } else state = makeEmptyState();
         $('#authGate').classList.add('hidden');
         $('.app-shell').classList.remove('hidden');
-        $('#accountEmail').textContent = user.email || profile.email;
+        $('#accountUsername').textContent = profile.username;
         applyPermissions();
         if (!(await saveState())) throw new Error('Could not initialize shared records.');
         if (importLegacy) clearLegacyBrowserData();
@@ -268,12 +270,11 @@
 
       $('#authGate').classList.add('hidden');
       $('.app-shell').classList.remove('hidden');
-      $('#accountEmail').textContent = user.email || profile.email;
+      $('#accountUsername').textContent = profile.username;
       setAuthMessage('');
       applyPermissions();
       $('#tripDate').value = todayISO();
       render();
-      if (window.location.hash.includes('type=recovery')) openModal('passwordModal');
     } catch (error) {
       console.error('Could not load shared account:', error);
       currentProfile = null;
@@ -1219,6 +1220,14 @@
     return [...form.querySelectorAll('input[name="permissions"]:checked')].map((input) => input.value);
   }
 
+  function normalizeUsername(value) {
+    return String(value || '').trim().toLowerCase();
+  }
+
+  function authEmailForUsername(username) {
+    return `${username}@${AUTH_EMAIL_DOMAIN}`;
+  }
+
   async function refreshUserList() {
     const list = $('#userList');
     list.innerHTML = '<p class="stock-help">Loading users…</p>';
@@ -1226,10 +1235,10 @@
       const { users } = await invokeUserManagement({ action: 'list' });
       list.innerHTML = users.length ? users.map((user) => {
         if (user.is_admin) {
-          return `<article class="managed-user"><strong>${escapeHtml(user.email)}</strong><span>Administrator · all sections</span></article>`;
+          return `<article class="managed-user"><strong>${escapeHtml(user.username)}</strong><span>Administrator · all sections</span></article>`;
         }
-        return `<form class="managed-user user-permission-form" data-user-id="${escapeHtml(user.user_id)}"><strong>${escapeHtml(user.email)}</strong><fieldset class="permission-options">${SECTIONS.map((section) => `<label><input type="checkbox" name="permissions" value="${section}" ${user.permissions.includes(section) ? 'checked' : ''}>${section === 'trips' ? 'Trips and load data' : section === 'stock' ? 'MRB stock' : section === 'franchises' ? 'Franchise records' : section === 'rents' ? 'Rent data' : 'Truck documents'}</label>`).join('')}</fieldset><button class="button button-light button-small" type="submit">Save permissions</button></form>`;
-      }).join('') : '<p class="stock-help">No invited users yet.</p>';
+        return `<article class="managed-user"><strong>${escapeHtml(user.username)}</strong><form class="user-permission-form" data-user-id="${escapeHtml(user.user_id)}"><fieldset class="permission-options">${SECTIONS.map((section) => `<label><input type="checkbox" name="permissions" value="${section}" ${user.permissions.includes(section) ? 'checked' : ''}>${section === 'trips' ? 'Trips and load data' : section === 'stock' ? 'MRB stock' : section === 'franchises' ? 'Franchise records' : section === 'rents' ? 'Rent data' : 'Truck documents'}</label>`).join('')}</fieldset><button class="button button-light button-small" type="submit">Save permissions</button></form><form class="user-password-form" data-user-id="${escapeHtml(user.user_id)}"><label>Set a new password<input name="password" type="password" autocomplete="new-password" minlength="10" required></label><button class="button button-light button-small" type="submit">Reset password</button></form></article>`;
+      }).join('') : '<p class="stock-help">No users yet.</p>';
     } catch (error) {
       list.innerHTML = '';
       $('#userManagementMessage').textContent = `Could not load users: ${error.message}`;
@@ -1240,23 +1249,17 @@
     event.preventDefault();
     if (!supabaseClient) return;
     const form = new FormData(event.currentTarget);
+    const username = normalizeUsername(form.get('username'));
+    if (!USERNAME_PATTERN.test(username)) {
+      setAuthMessage('Username must be 3–32 characters and use letters, numbers, dots, underscores, or hyphens.');
+      return;
+    }
     setAuthMessage('Signing in…');
     const { error } = await supabaseClient.auth.signInWithPassword({
-      email: String(form.get('email')).trim(),
+      email: authEmailForUsername(username),
       password: String(form.get('password'))
     });
     if (error) setAuthMessage(`Sign-in failed: ${error.message}`);
-  });
-
-  $('#resetPassword').addEventListener('click', async () => {
-    if (!supabaseClient) return;
-    const email = String(new FormData($('#loginForm')).get('email') || '').trim();
-    if (!email) {
-      setAuthMessage('Enter your email address first, then choose this option.');
-      return;
-    }
-    const { error } = await supabaseClient.auth.resetPasswordForEmail(email, { redirectTo: window.location.href.split('#')[0] });
-    setAuthMessage(error ? `Could not send the password email: ${error.message}` : 'If the account exists, a password reset email has been sent.');
   });
 
   $('#passwordForm').addEventListener('submit', async (event) => {
@@ -1286,44 +1289,67 @@
     await refreshUserList();
   });
 
-  $('#inviteUserForm').addEventListener('submit', async (event) => {
+  $('#createUserForm').addEventListener('submit', async (event) => {
     event.preventDefault();
     if (!isAdmin()) return;
     const form = event.currentTarget;
-    const email = String(new FormData(form).get('email')).trim();
+    const formData = new FormData(form);
+    const username = normalizeUsername(formData.get('username'));
+    const password = String(formData.get('password'));
+    if (!USERNAME_PATTERN.test(username)) {
+      $('#userManagementMessage').textContent = 'Username must be 3–32 characters and use letters, numbers, dots, underscores, or hyphens.';
+      return;
+    }
+    if (password.length < 10) {
+      $('#userManagementMessage').textContent = 'Use an initial password with at least 10 characters.';
+      return;
+    }
     const permissions = selectedPermissions(form);
     if (!permissions.length) {
       $('#userManagementMessage').textContent = 'Select at least one section for the new user.';
       return;
     }
-    $('#userManagementMessage').textContent = 'Sending invitation…';
+    $('#userManagementMessage').textContent = 'Creating user…';
     try {
-      const result = await invokeUserManagement({ action: 'invite', email, permissions });
+      const result = await invokeUserManagement({ action: 'create', username, password, permissions });
       $('#userManagementMessage').textContent = result.message;
       form.reset();
       await refreshUserList();
     } catch (error) {
-      $('#userManagementMessage').textContent = `Could not invite user: ${error.message}`;
+      $('#userManagementMessage').textContent = `Could not create user: ${error.message}`;
     }
   });
 
   $('#userList').addEventListener('submit', async (event) => {
-    if (!event.target.matches('.user-permission-form')) return;
+    if (!event.target.matches('.user-permission-form, .user-password-form')) return;
     event.preventDefault();
     if (!isAdmin()) return;
     const form = event.target;
     const button = form.querySelector('button[type="submit"]');
     button.disabled = true;
-    $('#userManagementMessage').textContent = 'Saving permissions…';
     try {
-      const result = await invokeUserManagement({
-        action: 'permissions',
-        userId: form.dataset.userId,
-        permissions: selectedPermissions(form)
-      });
+      let result;
+      if (form.matches('.user-permission-form')) {
+        $('#userManagementMessage').textContent = 'Saving permissions…';
+        result = await invokeUserManagement({
+          action: 'permissions',
+          userId: form.dataset.userId,
+          permissions: selectedPermissions(form)
+        });
+      } else {
+        const password = String(new FormData(form).get('password'));
+        if (password.length < 10) throw new Error('Use a password with at least 10 characters.');
+        $('#userManagementMessage').textContent = 'Resetting password…';
+        result = await invokeUserManagement({
+          action: 'set-password',
+          userId: form.dataset.userId,
+          password
+        });
+        form.reset();
+      }
       $('#userManagementMessage').textContent = result.message;
     } catch (error) {
-      $('#userManagementMessage').textContent = `Could not update permissions: ${error.message}`;
+      $('#userManagementMessage').textContent = `Could not update user: ${error.message}`;
     } finally {
       button.disabled = false;
     }

@@ -24,13 +24,13 @@
       </a>
       <p class="eyebrow">SECURE BUSINESS ACCESS</p>
       <h1 id="authTitle">Sign in to MRB Transports</h1>
-      <p class="muted">Use the account invitation from your administrator.</p>
+      <p class="muted">Use the username and password provided by your administrator.</p>
       <form id="loginForm" class="auth-form">
-        <label>Email address<input name="email" type="email" autocomplete="username" required></label>
+        <label>Username<input name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" minlength="3" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{2,31}" required></label>
         <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
         <button class="button button-primary" type="submit">Sign in</button>
       </form>
-      <button class="text-button auth-reset" id="resetPassword" type="button">Forgot or need to set your password?</button>
+      <p class="muted auth-reset">Forgot your password? Contact your administrator to reset it.</p>
       <p class="auth-message" id="authMessage" role="status" aria-live="polite"></p>
     </section>
   </main>
@@ -55,9 +55,9 @@
       <header class="topbar">
         <div class="mobile-brand"><span class="brand-mark small" aria-hidden="true">M</span><strong>MRB Transports</strong></div>
         <div class="today-label"><span class="sun-icon" aria-hidden="true">☀</span><span id="todayText">Good day</span></div>
-        <span class="account-email" id="accountEmail"></span>
+        <span class="account-username" id="accountUsername"></span>
         <button class="button button-light button-small hidden" id="manageUsers" type="button">Manage users</button>
-        <button class="button button-light button-small" id="changePassword" type="button">Set password</button>
+        <button class="button button-light button-small" id="changePassword" type="button">Change password</button>
         <button class="button button-light button-small" id="signOut" type="button">Sign out</button>
         <button class="button button-light top-stock" id="openStock"><span aria-hidden="true">✎</span> Edit MRB stocks</button>
         <button class="button button-primary top-add" id="openTripTop"><span aria-hidden="true">＋</span> Add trip</button>
@@ -206,8 +206,10 @@
   <dialog class="modal user-modal" id="usersModal">
     <section>
       <div class="modal-heading"><div><p class="eyebrow">ACCESS CONTROL</p><h2>Manage users</h2></div><button class="close-button" type="button" data-close="usersModal" aria-label="Close">×</button></div>
-      <form id="inviteUserForm">
-        <label>Email address<input name="email" type="email" autocomplete="off" required></label>
+      <form id="createUserForm">
+        <label>Username<input name="username" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" minlength="3" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{2,31}" required></label>
+        <label>Initial password<input name="password" type="password" autocomplete="new-password" minlength="10" required></label>
+        <p class="stock-help">Share the username and initial password securely. Users can change their password after signing in.</p>
         <fieldset class="permission-options"><legend>Sections this user can view</legend>
           <label><input type="checkbox" name="permissions" value="trips"> Trips and load data</label>
           <label><input type="checkbox" name="permissions" value="stock"> MRB stock</label>
@@ -215,7 +217,7 @@
           <label><input type="checkbox" name="permissions" value="rents"> Rent data</label>
           <label><input type="checkbox" name="permissions" value="trucks"> Truck documents</label>
         </fieldset>
-        <div class="modal-actions"><button class="button button-primary" type="submit">Invite user</button></div>
+        <div class="modal-actions"><button class="button button-primary" type="submit">Create user</button></div>
       </form>
       <p class="auth-message" id="userManagementMessage" role="status" aria-live="polite"></p>
       <div id="userList" class="user-list"></div>

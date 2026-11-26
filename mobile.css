@@ -132,15 +132,16 @@
 }
 
 .auth-form,
-#inviteUserForm {
+#createUserForm {
   display: grid;
   gap: 16px;
   margin-top: 24px;
 }
 
 .auth-form label,
-#inviteUserForm > label,
+#createUserForm > label,
 .user-permission-form,
+.user-password-form,
 #passwordForm > label {
   display: grid;
   gap: 7px;
@@ -150,7 +151,8 @@
 }
 
 .auth-form input,
-#inviteUserForm > label input,
+#createUserForm > label input,
+.user-password-form input,
 #passwordForm > label input {
   width: 100%;
   min-height: 42px;
@@ -162,7 +164,7 @@
 
 .auth-reset {
   margin-top: 16px;
-  padding: 0;
+  line-height: 1.5;
 }
 
 .auth-message {
@@ -173,7 +175,7 @@
   line-height: 1.5;
 }
 
-.account-email {
+.account-username {
   color: #64746a;
   font-size: 11px;
 }
@@ -246,6 +248,15 @@
   justify-self: start;
 }
 
+.user-password-form {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+}
+
+.user-password-form button {
+  min-height: 42px;
+}
+
 @media (max-width: 700px) {
   .topbar {
     height: auto;
@@ -257,7 +268,7 @@
   }
 
   .today-label,
-  .account-email {
+  .account-username {
     display: none;
   }
 
@@ -272,6 +283,10 @@
   }
 
   .user-permission-form .permission-options {
+    grid-template-columns: 1fr;
+  }
+
+  .user-password-form {
     grid-template-columns: 1fr;
   }
 }

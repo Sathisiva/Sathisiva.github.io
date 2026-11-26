@@ -2,6 +2,8 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const sections = ["trips", "stock", "franchises", "rents", "trucks"] as const;
 type Section = (typeof sections)[number];
+const usernamePattern = /^[a-z0-9][a-z0-9._-]{2,31}$/;
+const authEmailForUsername = (username: string) => `${username}@users.mrb-transports.invalid`;
 const supabaseUrl = Deno.env.get("SUPABASE_URL");
 const anonKey = Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? Deno.env.get("SUPABASE_ANON_KEY");
 const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
@@ -79,16 +81,20 @@ Deno.serve(async (request) => {
   if (action.action === "list") {
     const { data: profiles, error: listError } = await adminClient
       .from("profiles")
-      .select("user_id,email,is_admin,permissions")
-      .order("email");
+      .select("user_id,username,is_admin,permissions")
+      .order("username");
     if (listError) return response({ error: "Could not load users." }, 500, origin);
     return response({ users: profiles }, 200, origin);
   }
 
-  if (action.action === "invite") {
-    const email = typeof action.email === "string" ? action.email.trim().toLowerCase() : "";
-    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      return response({ error: "Enter a valid email address." }, 400, origin);
+  if (action.action === "create") {
+    const username = typeof action.username === "string" ? action.username.trim().toLowerCase() : "";
+    const password = typeof action.password === "string" ? action.password : "";
+    if (!usernamePattern.test(username)) {
+      return response({ error: "Username must be 3–32 characters and use letters, numbers, dots, underscores, or hyphens." }, 400, origin);
+    }
+    if (password.length < 10) {
+      return response({ error: "Use an initial password with at least 10 characters." }, 400, origin);
     }
     if (!isPermissions(action.permissions)) {
       return response({ error: "Choose valid section permissions." }, 400, origin);
@@ -97,25 +103,61 @@ Deno.serve(async (request) => {
       return response({ error: "Choose at least one section for a new user." }, 400, origin);
     }
 
-    const { data: invitation, error: inviteError } = await adminClient.auth.admin
-      .inviteUserByEmail(email, { redirectTo: appUrl });
-    if (inviteError) return response({ error: inviteError.message }, 400, origin);
-    if (!invitation.user) {
-      return response({ error: "The invitation did not return a user record." }, 500, origin);
-    }
+    const { data: existingProfile, error: lookupError } = await adminClient
+      .from("profiles")
+      .select("user_id")
+      .eq("username", username)
+      .maybeSingle();
+    if (lookupError) return response({ error: "Could not check whether that username is available." }, 500, origin);
+    if (existingProfile) return response({ error: "That username is already in use." }, 409, origin);
+
+    const email = authEmailForUsername(username);
+    const { data: created, error: createError } = await adminClient.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+      user_metadata: { username },
+    });
+    if (createError) return response({ error: createError.message }, 400, origin);
+    if (!created.user) return response({ error: "The user account could not be created." }, 500, origin);
 
     const { error: insertError } = await adminClient.from("profiles").insert({
-      user_id: invitation.user.id,
+      user_id: created.user.id,
       email,
+      username,
       is_admin: false,
       permissions: action.permissions,
     });
     if (insertError) {
-      return response({
-        error: "The invitation was sent, but its access profile could not be created. Ask the administrator to retry after checking the Supabase logs.",
-      }, 500, origin);
+      const { error: rollbackError } = await adminClient.auth.admin.deleteUser(created.user.id);
+      if (rollbackError) console.error("Could not remove the auth account after profile creation failed:", rollbackError);
+      return response({ error: "The user profile could not be created. Check the Supabase logs before retrying." }, 500, origin);
     }
-    return response({ message: `Invitation sent to ${email}.` }, 200, origin);
+
+    return response({ message: `User “${username}” created. Share the username and initial password securely.` }, 200, origin);
+  }
+
+  if (action.action === "set-password") {
+    const userId = typeof action.userId === "string" ? action.userId : "";
+    const password = typeof action.password === "string" ? action.password : "";
+    if (!userId || userId === userData.user.id) {
+      return response({ error: "Use your account’s password settings to change your own password." }, 400, origin);
+    }
+    if (password.length < 10) {
+      return response({ error: "Use a password with at least 10 characters." }, 400, origin);
+    }
+    const { data: target, error: targetError } = await adminClient
+      .from("profiles")
+      .select("is_admin")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (targetError) return response({ error: "Could not check the target account." }, 500, origin);
+    if (!target || target.is_admin) {
+      return response({ error: "User was not found or is an administrator." }, 404, origin);
+    }
+    const { error: passwordError } = await adminClient.auth.admin.updateUserById(userId, { password });
+    if (passwordError) return response({ error: passwordError.message }, 400, origin);
+    return response({ message: "Password updated. Share it securely with the user." }, 200, origin);
   }
 
   if (action.action === "permissions") {
