@@ -1,10 +1,11 @@
-const CACHE_NAME = 'mrb-transports-shell-v7';
+const CACHE_NAME = 'mrb-transports-shell-v8';
 const APP_FILES = [
   './',
   './index.html',
   './styles.css',
   './mobile.css?v=4',
   './app.js',
+  './supabase-config.js',
   './manifest.webmanifest',
   './favicon.svg'
 ];

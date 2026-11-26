@@ -1,57 +1,72 @@
 # MRB Transports
 
-A mobile-friendly, local-first app for managing LPG cylinder deliveries, MRB stock, trips, franchises, rent, and truck documents. It can be installed from a supported mobile browser as a Progressive Web App (PWA).
+A responsive web app for managing LPG deliveries, MRB stock, trips, franchises, rent, and truck documents. GitHub Pages hosts the website; Supabase provides sign-in, shared data, and database-enforced section permissions.
 
-## Run locally
+## Deploy the website to GitHub Pages
 
-For local development, install the **Live Server** extension in VS Code, then right-click `index.html` and choose **Open with Live Server**. Opening the file directly works for basic use, but offline support and notifications require localhost or HTTPS.
+The `main` branch deploys automatically with GitHub Actions.
 
-The app itself has no runtime dependencies. Internet is only used to load the optional Google Fonts.
+1. In the repository, open **Settings → Pages** and set the source to **GitHub Actions**.
+2. Under **Settings → Secrets and variables → Actions → Variables**, add:
+   - `MRB_SUPABASE_URL`: the Supabase project URL.
+   - `MRB_SUPABASE_PUBLISHABLE_KEY`: the project's publishable key (safe to use in a browser).
+3. Push a commit or run **Deploy website to GitHub Pages** from the **Actions** tab.
 
-## Deploy to Cloudflare Pages
+The workflow builds only the browser app into `dist`. It does not publish Supabase migrations, Edge Function source, or local development files. To run locally, fill in `url` and `publishableKey` in `supabase-config.js`, then serve this folder from localhost with VS Code Live Server.
 
-This project publishes as a static website. The build copies only the browser app into `dist`, so the Android wrapper and APK are not included.
+## Set up Supabase
 
-To deploy from a Git repository, create a **Pages** project in Cloudflare and set:
+Complete this one-time setup before signing in. GitHub Pages alone cannot provide authentication or shared data.
 
-- **Framework preset:** None
-- **Build command:** `npm run build`
-- **Build output directory:** `dist`
+1. Create a Supabase project and open its **SQL Editor**. Run [`supabase/migrations/20261126000000_auth_and_section_permissions.sql`](./supabase/migrations/20261126000000_auth_and_section_permissions.sql).
+2. In Supabase **Authentication → Providers**, enable email/password sign-in and disable public sign-ups. In **URL Configuration**, set the site URL and allowed redirect URL to `https://sathisiva.github.io/MRB-Transports/`.
+3. Create or invite the first administrator from **Authentication → Users**. In the SQL Editor, replace the example address below with that administrator's email and run:
 
-For a one-time manual upload, run `npm run build`, then upload the generated `dist` folder in the Cloudflare Pages dashboard. The included `wrangler.toml` also points Wrangler deployments at `dist`.
+   ```sql
+   insert into public.profiles (user_id, email, is_admin, permissions)
+   select id, email, true, array['trips', 'stock', 'franchises', 'rents', 'trucks']::text[]
+   from auth.users
+   where lower(email) = lower('admin@example.com')
+   on conflict (user_id) do update
+   set email = excluded.email,
+       is_admin = true,
+       permissions = excluded.permissions;
+   ```
 
-The build requires Node.js and npm but installs no application dependencies.
+4. Deploy the `manage-users` Edge Function from this repository using the Supabase CLI:
 
-No server or database is configured. Data remains in each browser's local storage and is not shared across devices or users.
+   ```powershell
+   npx supabase login
+   npx supabase link --project-ref YOUR_PROJECT_REF
+   npx supabase secrets set APP_URL=https://sathisiva.github.io/MRB-Transports/
+   npx supabase functions deploy manage-users
+   ```
 
-## Included
+   Supabase supplies its project URL and server keys to Edge Functions. Keep the service-role key on Supabase only; never put it in this repository or GitHub Pages variables.
+5. Add the project URL and publishable key as the GitHub Actions variables listed above, then enable GitHub Pages. Configure a custom SMTP provider in Supabase before inviting users outside the default email-testing limits.
+
+## Accounts and access
+
+- There is no public sign-up form. An administrator signs in and invites users from **Manage users**.
+- The administrator grants view access per section: trips/load data, MRB stock, franchise records, rent, and truck documents. Users cannot edit business records; only administrators can.
+- PostgreSQL row-level security protects each section. The browser only hides sections as a convenience; Supabase enforces access for database requests.
+- Trip, rent, and stock records include only the franchise names needed to understand those records. Franchise contact details are available only to users with franchise access.
+- The first administrator is created through the Supabase dashboard and the one-time SQL step above; the website never lets a user promote themselves.
+- On the first administrator sign-in, if this browser has older saved app data and the shared database is empty, the app asks whether to import it. No data is uploaded without confirmation. Choosing not to import starts with empty shared records and leaves the old local copy on that browser.
+- Admin changes sync to the shared Supabase database. Users see only the sections they were granted. Invitees can set their password from the invitation link; the app also supports password reset.
+
+## Features
 
 - Dashboard with trip, franchise, rent, and empty-stock summaries.
-- One trip can contain loads for multiple franchises, with counts by cylinder size (4, 12, 17, 21, 33 Kg).
-- Each franchise load records cylinders sent out, empty cylinders returned, and the owner's **My Empty** cylinders used.
-- Empty-stock calculation: returned empties increase stock; My Empty used on trips decreases it.
-- Trip rows open a full trip-only page with franchise breakdown and date-appropriate rent.
-- Trips in the recent list are grouped under one date heading, with driver, truck, franchises, cylinder sizes, and counts visible.
-- Franchise-specific rent rates are saved with an effective date; a later rate change does not rewrite older trip rent.
-- Date filter and CSV export with the load date in YYYY-MM-DD format, franchise, driver, truck, cylinder counts, rent rate, and rent total.
-- Franchise add/remove and trip removal.
-- Central MRB totals, franchise allocations, returns, transfers, available-stock validation, and stock movement audit history for each cylinder size.
-- Editable central MRB totals and effective-dated franchise rent rates, with before/after audit records when rates are edited.
-- Truck records with FC, insurance, and pollution dates; enabled reminders are keyed to the truck, document, and expiry date and are scheduled exactly two calendar months before expiry.
-- Installable PWA with a cached app shell for offline access after the first visit.
-- Browser `localStorage` persistence on this device.
-- Responsive layout designed for phones and tablets.
+- A trip can contain loads for multiple franchises with counts for 4, 12, 17, 21, and 33 Kg cylinders.
+- Central MRB totals, franchise allocations, returns, transfers, stock validation, and movement audit history.
+- Effective-dated franchise rent rates and an audit of changes.
+- Trip details, date filtering, and CSV export.
+- Truck document dates and expiry reminders.
+- Responsive layout and optional install as a Progressive Web App.
 
-## Data and backup
+## Data, email, and backups
 
-The sample screen starts with demonstration trips, franchises, and rent rates. Existing local data is migrated when this updated app is opened. Updates are saved in browser storage on this device; data is not synchronized between users or devices. Download trip CSVs and back up the browser profile before clearing site data.
+The shared business data is stored in the Supabase project, not in GitHub or browser storage. Configure Supabase backups and review its access, email, and retention settings before production use. Password reset and invitations require email delivery to be configured. Truck notifications are browser notifications and require the app to be open on the reminder date.
 
-## Optional mobile install
-
-The hosted website can also be installed from a supported mobile browser using **Install app** or **Add to Home Screen**. The service worker caches the app shell; the first visit requires a network connection. Since the app has no server or push service, expiry reminders can be delivered only when the app is open on the scheduled reminder date. Browser notifications also require permission.
-
-## Stock rules
-
-Each trip load records total cylinders sent, MRB cylinders loaded, and MRB cylinders returned. MRB allocations reduce central available stock and increase the franchise holding; MRB returns reverse that movement. Transfers move a holding between franchises without changing central availability. Deleting a trip writes inverse movement records. Stock movements and rent edits are saved in the same local state document as their audit entries.
-
-Before production use, confirm the stock rules and starting inventory with the business owner. Add authenticated cloud synchronization and backups if data must be shared between users or devices. The current app has no login or role-based permissions; browser storage is local to one device.
+The project has no application build dependencies. The website build requires Node.js and npm; deployment runs automatically on GitHub Actions.

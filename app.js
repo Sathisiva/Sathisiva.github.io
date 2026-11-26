@@ -3,52 +3,72 @@
 
   const SIZES = [4, 12, 17, 21, 33];
   const STORE_KEY = 'mrb-transports-v1';
+  const SECTIONS = ['trips', 'stock', 'franchises', 'rents', 'trucks'];
   const $ = (selector) => document.querySelector(selector);
   const $$ = (selector) => [...document.querySelectorAll(selector)];
+  let supabaseClient = null;
+  let currentUser = null;
+  let currentProfile = null;
+  let lastSavedState = '';
+  let stateSaveInProgress = false;
+  let loadingUserId = '';
   const todayISO = () => {
     const date = new Date();
     return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
   };
 
-  function dateOffset(offset) {
-    const date = new Date();
-    date.setDate(date.getDate() + offset);
-    return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
-  }
-
-  const emptyRates = () => Object.fromEntries(SIZES.map((size) => [size, null]));
   const emptyCylinderCounts = () => Object.fromEntries(SIZES.map((size) => [size, { sent: 0, returnedEmpty: 0, myEmpty: 0 }]));
 
-  function makeInitialState() {
-    const franchises = [
-      { id: 'fr-1', name: 'Green Valley Store', phone: '98765 43210' },
-      { id: 'fr-2', name: 'City Gas Point', phone: '98450 12345' },
-      { id: 'fr-3', name: 'Sri Lakshmi Traders', phone: '' }
-    ];
-    const loads = (values) => {
-      const cylinders = emptyCylinderCounts();
-      Object.entries(values).forEach(([size, counts]) => { cylinders[size] = { ...cylinders[size], ...counts }; });
-      return cylinders;
-    };
+  function makeEmptyState() {
     return {
-      stock: { 4: 20, 12: 32, 17: 18, 21: 14, 33: 8 },
-      mrbStock: { 4: 20, 12: 32, 17: 18, 21: 14, 33: 8 },
-      stockAdjustments: { 4: 0, 12: 0, 17: 0, 21: 0, 33: 0 },
+      stock: Object.fromEntries(SIZES.map((size) => [size, 0])),
+      mrbStock: Object.fromEntries(SIZES.map((size) => [size, 0])),
+      stockAdjustments: Object.fromEntries(SIZES.map((size) => [size, 0])),
       stockMovements: [],
       rentAudit: [],
       truckNotifications: [],
-      franchises,
+      franchises: [],
       trucks: [],
-      rentHistory: [
-        { franchiseId: 'fr-1', effectiveDate: dateOffset(-2), rates: { ...emptyRates(), 4: 8, 12: 12, 17: 15, 21: 18, 33: 25 } },
-        { franchiseId: 'fr-2', effectiveDate: dateOffset(-1), rates: { ...emptyRates(), 4: 9, 12: 13, 17: 16, 21: 19, 33: 26 } }
-      ],
-      trips: [
-        { id: 'trip-1', date: dateOffset(0), driver: 'Ramesh', truck: 'KA 01 AB 1234', loads: [{ franchiseId: 'fr-1', cylinders: loads({ 4: { sent: 8, returnedEmpty: 6 }, 12: { sent: 10, returnedEmpty: 8 } }) }] },
-        { id: 'trip-2', date: dateOffset(-1), driver: 'Suresh', truck: 'KA 05 CD 5678', loads: [{ franchiseId: 'fr-2', cylinders: loads({ 12: { sent: 5, returnedEmpty: 4 }, 17: { sent: 6, returnedEmpty: 5 } }) }] },
-        { id: 'trip-3', date: dateOffset(-2), driver: 'Manoj', truck: 'KA 03 EF 9012', loads: [{ franchiseId: 'fr-3', cylinders: loads({ 21: { sent: 4, returnedEmpty: 3 } }) }] }
-      ]
+      rentHistory: [],
+      trips: []
     };
+  }
+
+  function canView(section) {
+    return Boolean(currentProfile && (currentProfile.is_admin || currentProfile.permissions?.includes(section)));
+  }
+
+  function isAdmin() {
+    return Boolean(currentProfile?.is_admin);
+  }
+
+  function applyPermissions() {
+    SECTIONS.forEach((section) => {
+      const element = document.getElementById(section);
+      if (element) element.classList.toggle('hidden', !canView(section));
+      const link = document.querySelector(`.nav-link[data-section="${section}"]`);
+      if (link) link.classList.toggle('hidden', !canView(section));
+    });
+    document.querySelector('.stock-card')?.classList.toggle('hidden', !canView('stock') || !canView('trips'));
+    document.querySelectorAll('.stat-card:not(.stock-card)').forEach((card, index) => {
+      const section = ['trips', 'franchises', 'rents'][index];
+      card.classList.toggle('hidden', !canView(section) || (section === 'rents' && !canView('trips')));
+    });
+    $('#noSectionAccess')?.classList.toggle('hidden', !currentProfile || isAdmin() || SECTIONS.some(canView));
+    [
+      ['openTripTop', 'trips'],
+      ['emptyAddTrip', 'trips'],
+      ['openStock', 'stock'],
+      ['sectionStockEdit', 'stock'],
+      ['transferMrb', 'stock'],
+      ['openFranchise', 'franchises'],
+      ['openRent', 'rents'],
+      ['openTruck', 'trucks']
+    ].forEach(([id, section]) => {
+      const button = document.getElementById(id);
+      if (button) button.classList.toggle('hidden', !isAdmin() || !canView(section));
+    });
+    $('#manageUsers')?.classList.toggle('hidden', !isAdmin());
   }
 
   function migrateState(saved) {
@@ -90,20 +110,7 @@
     return state;
   }
 
-  function loadState() {
-    try {
-      const saved = localStorage.getItem(STORE_KEY);
-      if (!saved) return makeInitialState();
-      const state = JSON.parse(saved);
-      if (!state || !Array.isArray(state.franchises) || !Array.isArray(state.trips)) return makeInitialState();
-      return migrateState(state);
-    } catch (error) {
-      console.warn('Could not load saved data:', error);
-      return makeInitialState();
-    }
-  }
-
-  let state = loadState();
+  let state = makeEmptyState();
   let activeDate = '';
   let toastTimer;
   let editingFranchiseId = '';
@@ -113,15 +120,196 @@
   let activeSectionPlaceholder = null;
   let returnToSectionId = '';
 
-  function saveState() {
-    try {
-      localStorage.setItem(STORE_KEY, JSON.stringify(state));
-      return true;
-    } catch (error) {
-      console.error('Could not save data:', error);
-      showToast('Could not save. Check device storage.');
+  function sectionPayloads() {
+    const names = Object.fromEntries(state.franchises.map((franchise) => [franchise.id, franchise.name]));
+    const withNames = (item) => ({ ...item, franchiseName: names[item.franchiseId] || item.franchiseName || '' });
+    const stockMovement = (movement) => ({
+      ...movement,
+      franchiseName: names[movement.franchiseId] || movement.franchiseName || '',
+      fromFranchiseName: names[movement.fromFranchiseId] || movement.fromFranchiseName || '',
+      toFranchiseName: names[movement.toFranchiseId] || movement.toFranchiseName || ''
+    });
+    return [
+      { section: 'trips', payload: { trips: state.trips.map((trip) => ({ ...trip, loads: trip.loads.map(withNames) })) } },
+      { section: 'stock', payload: { franchiseNames: Object.entries(names).map(([id, name]) => ({ id, name })), stock: state.stock, mrbStock: state.mrbStock, stockAdjustments: state.stockAdjustments, stockMovements: state.stockMovements.map(stockMovement) } },
+      { section: 'franchises', payload: { franchises: state.franchises } },
+      { section: 'rents', payload: { franchiseNames: Object.entries(names).map(([id, name]) => ({ id, name })), rentHistory: state.rentHistory.map(withNames), rentAudit: state.rentAudit.map(withNames) } },
+      { section: 'trucks', payload: { trucks: state.trucks, truckNotifications: state.truckNotifications } }
+    ];
+  }
+
+  async function saveState() {
+    if (!isAdmin() || !supabaseClient || stateSaveInProgress) {
+      showToast('Only an administrator can save shared business data.');
       return false;
     }
+    stateSaveInProgress = true;
+    const snapshot = JSON.stringify(state);
+    try {
+      $('#syncStatus').lastElementChild.textContent = 'Saving shared data…';
+      const { error } = await supabaseClient.from('app_sections').upsert(
+        sectionPayloads().map((row) => ({ ...row, updated_at: new Date().toISOString() })),
+        { onConflict: 'section' }
+      );
+      if (error) throw error;
+      lastSavedState = snapshot;
+      $('#syncStatus').lastElementChild.textContent = 'Shared data saved';
+      return true;
+    } catch (error) {
+      console.error('Could not save shared data:', error);
+      if (lastSavedState) state = migrateState(JSON.parse(lastSavedState));
+      $('#syncStatus').lastElementChild.textContent = 'Sync failed';
+      showToast(`Could not save shared data: ${error.message || 'check your connection and permissions.'}`);
+      return false;
+    } finally {
+      stateSaveInProgress = false;
+    }
+  }
+
+  function buildStateFromSections(rows) {
+    const next = makeEmptyState();
+    rows.forEach((row) => {
+      Object.assign(next, row.payload);
+      if (row.payload.franchiseNames) {
+        next.franchiseNames = Object.fromEntries((row.payload.franchiseNames || []).map((item) => [item.id, item.name]));
+      }
+    });
+    const migrated = migrateState(next);
+    migrated.franchiseNames = {
+      ...migrated.franchiseNames,
+      ...Object.fromEntries(migrated.franchises.map((franchise) => [franchise.id, franchise.name]))
+    };
+    migrated.trips.forEach((trip) => trip.loads.forEach((load) => {
+      if (load.franchiseName) migrated.franchiseNames[load.franchiseId] = load.franchiseName;
+    }));
+    migrated.rentHistory.forEach((entry) => {
+      if (entry.franchiseName) migrated.franchiseNames[entry.franchiseId] = entry.franchiseName;
+    });
+    migrated.rentAudit.forEach((entry) => {
+      if (entry.franchiseName) migrated.franchiseNames[entry.franchiseId] = entry.franchiseName;
+    });
+    migrated.stockMovements.forEach((movement) => {
+      if (movement.franchiseName) migrated.franchiseNames[movement.franchiseId] = movement.franchiseName;
+      if (movement.fromFranchiseName) migrated.franchiseNames[movement.fromFranchiseId] = movement.fromFranchiseName;
+      if (movement.toFranchiseName) migrated.franchiseNames[movement.toFranchiseId] = movement.toFranchiseName;
+    });
+    return migrated;
+  }
+
+  function setAuthMessage(message) {
+    $('#authMessage').textContent = message;
+  }
+
+  function clearLegacyBrowserData() {
+    try {
+      localStorage.removeItem(STORE_KEY);
+    } catch (error) {
+      console.warn('Could not clear the old local-only data cache:', error);
+    }
+  }
+
+  function showSignedOut(message = '') {
+    currentUser = null;
+    currentProfile = null;
+    loadingUserId = '';
+    state = makeEmptyState();
+    lastSavedState = '';
+    $('#authGate').classList.remove('hidden');
+    $('.app-shell').classList.add('hidden');
+    $('#tripPage').classList.add('hidden');
+    $('#sectionPage').classList.add('hidden');
+    setAuthMessage(message);
+  }
+
+  async function loadSignedInUser(user) {
+    if (loadingUserId === user.id) return;
+    loadingUserId = user.id;
+    currentUser = user;
+    try {
+      const { data: profile, error: profileError } = await supabaseClient
+        .from('profiles')
+        .select('user_id,email,is_admin,permissions')
+        .eq('user_id', user.id)
+        .single();
+      if (profileError) throw profileError;
+      if (currentUser?.id !== user.id) return;
+      currentProfile = profile;
+      const { data: rows, error: stateError } = await supabaseClient
+        .from('app_sections')
+        .select('section,payload');
+      if (stateError) throw stateError;
+      if (currentUser?.id !== user.id) return;
+
+      if (!rows.length && isAdmin()) {
+        let saved = null;
+        try {
+          saved = localStorage.getItem(STORE_KEY);
+        } catch (error) {
+          console.warn('Could not read the old local-only data cache:', error);
+        }
+        const importLegacy = saved && window.confirm('No shared records exist yet. Import the saved data from this browser into the shared business account? Choose Cancel to start with empty shared records; the old local copy will remain on this browser.');
+        if (importLegacy) {
+          const legacy = JSON.parse(saved);
+          if (!legacy || !Array.isArray(legacy.franchises) || !Array.isArray(legacy.trips)) {
+            throw new Error('The saved browser data is not valid and cannot be imported.');
+          }
+          state = migrateState(legacy);
+        } else state = makeEmptyState();
+        $('#authGate').classList.add('hidden');
+        $('.app-shell').classList.remove('hidden');
+        $('#accountEmail').textContent = user.email || profile.email;
+        applyPermissions();
+        if (!(await saveState())) throw new Error('Could not initialize shared records.');
+        if (importLegacy) clearLegacyBrowserData();
+      } else {
+        state = buildStateFromSections(rows);
+        lastSavedState = JSON.stringify(state);
+      }
+
+      $('#authGate').classList.add('hidden');
+      $('.app-shell').classList.remove('hidden');
+      $('#accountEmail').textContent = user.email || profile.email;
+      setAuthMessage('');
+      applyPermissions();
+      $('#tripDate').value = todayISO();
+      render();
+      if (window.location.hash.includes('type=recovery')) openModal('passwordModal');
+    } catch (error) {
+      console.error('Could not load shared account:', error);
+      currentProfile = null;
+      await supabaseClient.auth.signOut();
+      showSignedOut(`Could not open this account: ${error.message || 'contact your administrator.'}`);
+    } finally {
+      loadingUserId = '';
+    }
+  }
+
+  async function bootAuthentication() {
+    const config = window.MRB_SUPABASE_CONFIG;
+    if (!config?.url || !config?.publishableKey) {
+      showSignedOut('Sign-in is not configured yet. Follow the Supabase setup steps in README.md.');
+      $('#loginForm').querySelector('button[type="submit"]').disabled = true;
+      return;
+    }
+    if (!window.supabase?.createClient) {
+      showSignedOut('The sign-in service could not load. Check your internet connection and reload.');
+      return;
+    }
+    supabaseClient = window.supabase.createClient(config.url, config.publishableKey, {
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+    });
+    supabaseClient.auth.onAuthStateChange((_event, session) => {
+      window.setTimeout(() => {
+        if (session?.user) void loadSignedInUser(session.user);
+        else showSignedOut();
+      }, 0);
+    });
+    const { data, error } = await supabaseClient.auth.getSession();
+    if (error) {
+      showSignedOut(`Could not check your sign-in: ${error.message}`);
+      return;
+    }
+    if (data.session?.user) await loadSignedInUser(data.session.user);
   }
 
   function escapeHtml(value) {
@@ -129,7 +317,7 @@
   }
 
   function franchiseName(id) {
-    return state.franchises.find((item) => item.id === id)?.name || 'Removed franchise';
+    return state.franchises.find((item) => item.id === id)?.name || state.franchiseNames?.[id] || 'Franchise';
   }
 
   function formatDate(dateString, options = { day: 'numeric', month: 'short', year: 'numeric' }) {
@@ -237,6 +425,10 @@
     $('#tripCount').textContent = trips.length;
     $('#franchiseCount').textContent = state.franchises.length;
     $('#rentTotal').textContent = money(trips.reduce((sum, trip) => sum + tripSummary(trip).rent, 0));
+    $('.stock-card').classList.toggle('hidden', !canView('stock') || !canView('trips'));
+    $('.stat-card:nth-child(2)').classList.toggle('hidden', !canView('trips'));
+    $('.stat-card:nth-child(3)').classList.toggle('hidden', !canView('franchises'));
+    $('.stat-card:nth-child(4)').classList.toggle('hidden', !canView('rents') || !canView('trips'));
   }
 
   function renderStock() {
@@ -245,7 +437,10 @@
     $('#stockTotalSide').textContent = `${total} available`;
     const franchiseBody = $('#franchiseStockList');
     if (franchiseBody) {
-      const rows = state.franchises.flatMap((franchise) => SIZES.map((size) => ({ franchise, size, quantity: franchiseMrbStock(franchise.id, size) })).filter((row) => row.quantity !== 0));
+      const stockFranchises = state.franchises.length
+        ? state.franchises
+        : Object.entries(state.franchiseNames || {}).map(([id, name]) => ({ id, name }));
+      const rows = stockFranchises.flatMap((franchise) => SIZES.map((size) => ({ franchise, size, quantity: franchiseMrbStock(franchise.id, size) })).filter((row) => row.quantity !== 0));
       franchiseBody.innerHTML = rows.length ? rows.map(({ franchise, size, quantity }) => `<tr><th scope="row">${escapeHtml(franchise.name)}</th><td>${size} Kg</td><td>${quantity}</td></tr>`).join('') : '<tr><td colspan="3">No MRB cylinders allocated to franchises.</td></tr>';
     }
     renderStockMovements();
@@ -271,7 +466,7 @@
         return `<div class="trip-franchise-summary"><strong>${escapeHtml(franchiseName(load.franchiseId))}</strong><span>${sizes || 'No cylinders recorded'}</span></div>`;
       }).join('');
       return `<article class="trip-row" data-open-trip="${escapeHtml(trip.id)}" tabindex="0" role="button" aria-label="View trip on ${escapeHtml(formatDate(trip.date))}">
-        <div class="trip-row-heading"><div class="trip-main"><div class="trip-name">Driver: ${escapeHtml(trip.driver || 'Not entered')}</div><div class="trip-details">Truck: ${escapeHtml(trip.truck || 'Not entered')} · ${summary.franchiseCount} ${summary.franchiseCount === 1 ? 'franchise' : 'franchises'}</div></div><div class="trip-moved"><strong>${money(summary.rent)}</strong><button class="icon-button" data-delete-trip="${escapeHtml(trip.id)}" title="Delete trip" aria-label="Delete trip">×</button></div></div>
+        <div class="trip-row-heading"><div class="trip-main"><div class="trip-name">Driver: ${escapeHtml(trip.driver || 'Not entered')}</div><div class="trip-details">Truck: ${escapeHtml(trip.truck || 'Not entered')} · ${summary.franchiseCount} ${summary.franchiseCount === 1 ? 'franchise' : 'franchises'}</div></div><div class="trip-moved">${canView('rents') ? `<strong>${money(summary.rent)}</strong>` : ''}${isAdmin() ? `<button class="icon-button" data-delete-trip="${escapeHtml(trip.id)}" title="Delete trip" aria-label="Delete trip">×</button>` : ''}</div></div>
         <div class="trip-franchise-summaries">${franchiseRows}</div>
       </article>`;
       }).join('')}
@@ -287,7 +482,7 @@
     list.innerHTML = state.franchises.map((franchise) => {
       const tripCount = state.trips.filter((trip) => (trip.loads || []).some((load) => load.franchiseId === franchise.id)).length;
       const initials = franchise.name.split(/\s+/).slice(0, 2).map((word) => word[0]).join('').toUpperCase();
-      return `<div class="franchise-card"><span class="franchise-avatar">${escapeHtml(initials)}</span><span class="franchise-info"><strong>${escapeHtml(franchise.name)}</strong><small>${escapeHtml(franchise.phone || 'No phone added')}</small></span><span class="franchise-trips">${tripCount} trips</span><button class="icon-button" data-edit-franchise="${escapeHtml(franchise.id)}" title="Edit franchise" aria-label="Edit ${escapeHtml(franchise.name)}">✎</button><button class="icon-button" data-delete-franchise="${escapeHtml(franchise.id)}" title="Remove franchise" aria-label="Remove ${escapeHtml(franchise.name)}">×</button></div>`;
+      return `<div class="franchise-card"><span class="franchise-avatar">${escapeHtml(initials)}</span><span class="franchise-info"><strong>${escapeHtml(franchise.name)}</strong><small>${escapeHtml(franchise.phone || 'No phone added')}</small></span><span class="franchise-trips">${tripCount} trips</span>${isAdmin() ? `<button class="icon-button" data-edit-franchise="${escapeHtml(franchise.id)}" title="Edit franchise" aria-label="Edit ${escapeHtml(franchise.name)}">✎</button><button class="icon-button" data-delete-franchise="${escapeHtml(franchise.id)}" title="Remove franchise" aria-label="Remove ${escapeHtml(franchise.name)}">×</button>` : ''}</div>`;
     }).join('');
   }
 
@@ -298,17 +493,20 @@
 
   function renderRents() {
     const body = $('#rentList');
-    if (!state.franchises.length) {
+    const rentFranchises = canView('franchises')
+      ? state.franchises
+      : Object.entries(state.franchiseNames || {}).map(([id, name]) => ({ id, name }));
+    if (!rentFranchises.length) {
       body.innerHTML = '<tr><td colspan="6">Add a franchise to set its rent.</td></tr>';
       return;
     }
-    body.innerHTML = state.franchises.map((franchise) => `<tr><th scope="row">${escapeHtml(franchise.name)}</th>${SIZES.map((size) => `<td>${currentRent(franchise.id, size)}</td>`).join('')}</tr>`).join('');
+    body.innerHTML = rentFranchises.map((franchise) => `<tr><th scope="row">${escapeHtml(franchise.name)}</th>${SIZES.map((size) => `<td>${currentRent(franchise.id, size)}</td>`).join('')}</tr>`).join('');
     const historyBody = $('#rentHistoryList');
     const history = [...state.rentHistory].sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate));
     historyBody.innerHTML = history.length ? history.map((entry) => `<tr><td>${escapeHtml(formatDate(entry.effectiveDate))}</td><th scope="row">${escapeHtml(franchiseName(entry.franchiseId))}</th>${SIZES.map((size) => {
       const rate = entry.rates?.[size];
       return `<td>${rate === null || rate === undefined ? 'Not set' : money(rate)}</td>`;
-    }).join('')}<td><button class="text-button" data-edit-rent-franchise="${escapeHtml(entry.franchiseId)}" data-edit-rent-date="${escapeHtml(entry.effectiveDate)}">Edit</button></td></tr>`).join('') : '<tr><td colspan="8">No rent changes saved yet.</td></tr>';
+    }).join('')}${isAdmin() ? `<td><button class="text-button" data-edit-rent-franchise="${escapeHtml(entry.franchiseId)}" data-edit-rent-date="${escapeHtml(entry.effectiveDate)}">Edit</button></td>` : ''}</tr>`).join('') : '<tr><td colspan="8">No rent changes saved yet.</td></tr>';
     const auditBody = $('#rentAuditList');
     auditBody.innerHTML = state.rentAudit.length ? [...state.rentAudit].sort((a, b) => b.changedAt.localeCompare(a.changedAt)).map((entry) => {
       const summarize = (rates) => SIZES.map((size) => `${size} Kg ${rates?.[size] === null || rates?.[size] === undefined ? '—' : money(rates[size])}`).join(', ');
@@ -345,7 +543,7 @@
       banner.classList.add('hidden');
       return;
     }
-    checkTruckReminders();
+    if (isAdmin()) checkTruckReminders();
     const alerts = state.trucks.flatMap((truck) => truck.reminders ? documentExpiries(truck).filter((item) => item.date).map((item) => {
       const reminderDate = monthsBefore(item.date, 2);
       const key = `${truck.id}:${item.label}:${item.date}`;
@@ -354,7 +552,7 @@
     }).filter((item) => item.sent || todayISO() >= item.reminderDate || item.days < 0) : []);
     banner.classList.toggle('hidden', alerts.length === 0);
     banner.textContent = alerts.map((item) => `${item.truck.number} ${item.label}: expires ${formatDate(item.date)} · ${item.sent ? '2-month reminder sent' : item.days < 0 ? 'expired; reminder was missed while app was closed' : '2-month reminder due'}`).join(' · ');
-    list.innerHTML = state.trucks.map((truck) => `<article class="truck-card"><div class="truck-card-heading"><span class="truck-avatar" aria-hidden="true">▰</span><strong>${escapeHtml(truck.number)}</strong><div class="truck-actions"><button class="icon-button" data-edit-truck="${escapeHtml(truck.id)}" aria-label="Edit ${escapeHtml(truck.number)}" title="Edit truck">✎</button><button class="icon-button" data-delete-truck="${escapeHtml(truck.id)}" aria-label="Remove ${escapeHtml(truck.number)}" title="Remove truck">×</button></div></div><div class="truck-documents">${documentExpiries(truck).map((item) => {
+    list.innerHTML = state.trucks.map((truck) => `<article class="truck-card"><div class="truck-card-heading"><span class="truck-avatar" aria-hidden="true">▰</span><strong>${escapeHtml(truck.number)}</strong>${isAdmin() ? `<div class="truck-actions"><button class="icon-button" data-edit-truck="${escapeHtml(truck.id)}" aria-label="Edit ${escapeHtml(truck.number)}" title="Edit truck">✎</button><button class="icon-button" data-delete-truck="${escapeHtml(truck.id)}" aria-label="Remove ${escapeHtml(truck.number)}" title="Remove truck">×</button></div>` : ''}</div><div class="truck-documents">${documentExpiries(truck).map((item) => {
       const days = daysUntil(item.date);
       const reminderDate = item.date ? monthsBefore(item.date, 2) : '';
       const key = `${truck.id}:${item.label}:${item.date}`;
@@ -366,7 +564,8 @@
     }).join('')}</div><div class="truck-card-footer"><span class="status-dot ${truck.reminders ? '' : 'muted-dot'}"></span>${truck.reminders ? 'Expiry reminders on' : 'Reminders off'}</div></article>`).join('');
   }
 
-  function checkTruckReminders() {
+  async function checkTruckReminders() {
+    if (!isAdmin()) return;
     let updated = false;
     state.trucks.filter((truck) => truck.reminders).forEach((truck) => documentExpiries(truck).filter((item) => item.date).forEach((item) => {
       const reminderDate = monthsBefore(item.date, 2);
@@ -378,7 +577,7 @@
         new Notification('MRB Transports: expiry in 2 months', { body: `${truck.number}: ${item.label} expires ${formatDate(item.date)}.` });
       }
     }));
-    if (updated) saveState();
+    if (updated && await saveState()) renderTrucks();
   }
 
   function renderStockInputs() {
@@ -386,6 +585,7 @@
   }
 
   function render() {
+    applyPermissions();
     renderStock();
     renderTrips();
     renderFranchises();
@@ -485,6 +685,7 @@
   }
 
   function openTripForm() {
+    if (!isAdmin()) return;
     if (!state.franchises.length) {
       showToast('Add a franchise first, then record a trip.');
       openModal('franchiseModal');
@@ -504,12 +705,13 @@
     const loadsHtml = (trip.loads || []).map((franchiseLoad) => {
       const franchiseLines = tripLines({ loads: [franchiseLoad] });
       if (!franchiseLines.length) return '';
-      return `<section class="detail-franchise"><h3>${escapeHtml(franchiseName(franchiseLoad.franchiseId))}</h3><div class="detail-table-wrap"><table class="detail-table"><thead><tr><th>Cylinder</th><th>Sent</th><th>User-owned</th><th>Empty back</th><th>My Empty</th><th>MRB loaded</th><th>MRB returned</th><th>Rate</th><th>Rent</th></tr></thead><tbody>${franchiseLines.map((line) => {
+      const rentHeaders = canView('rents') ? '<th>Rate</th><th>Rent</th>' : '';
+      return `<section class="detail-franchise"><h3>${escapeHtml(franchiseName(franchiseLoad.franchiseId))}</h3><div class="detail-table-wrap"><table class="detail-table"><thead><tr><th>Cylinder</th><th>Sent</th><th>User-owned</th><th>Empty back</th><th>My Empty</th><th>MRB loaded</th><th>MRB returned</th>${rentHeaders}</tr></thead><tbody>${franchiseLines.map((line) => {
         const rent = lineRent(line, trip.date);
-        return `<tr><th>${line.size} Kg</th><td>${line.sent}</td><td>${line.userOwned}</td><td>${line.returnedEmpty}</td><td>${line.myEmpty}</td><td>${line.mrbAllocated}</td><td>${line.mrbReturned}</td><td>${rent.rate === null ? 'No rate' : money(rent.rate)}</td><td>${money(rent.amount)}</td></tr>`;
+        return `<tr><th>${line.size} Kg</th><td>${line.sent}</td><td>${line.userOwned}</td><td>${line.returnedEmpty}</td><td>${line.myEmpty}</td><td>${line.mrbAllocated}</td><td>${line.mrbReturned}</td>${canView('rents') ? `<td>${rent.rate === null ? 'No rate' : money(rent.rate)}</td><td>${money(rent.amount)}</td>` : ''}</tr>`;
       }).join('')}</tbody></table></div></section>`;
     }).join('');
-    $('#tripPageContent').innerHTML = `<div class="trip-detail-page"><div class="modal-heading"><div><p class="eyebrow">TRIP DETAILS</p><h1>${escapeHtml(formatDate(trip.date))}</h1></div><strong class="trip-page-total">${money(summary.rent)} total rent</strong></div>
+    $('#tripPageContent').innerHTML = `<div class="trip-detail-page"><div class="modal-heading"><div><p class="eyebrow">TRIP DETAILS</p><h1>${escapeHtml(formatDate(trip.date))}</h1></div>${canView('rents') ? `<strong class="trip-page-total">${money(summary.rent)} total rent</strong>` : ''}</div>
       <div class="detail-trip-meta"><span><small>DRIVER</small><strong>${escapeHtml(trip.driver || 'Not entered')}</strong></span><span><small>TRUCK</small><strong>${escapeHtml(trip.truck || 'Not entered')}</strong></span><span><small>FRANCHISES</small><strong>${summary.franchiseCount}</strong></span></div>
       ${loadsHtml || '<p class="no-franchises">No cylinder loads were recorded for this trip.</p>'}</div>`;
     $('#home').classList.add('hidden');
@@ -543,7 +745,7 @@
   };
 
   function openSectionPage(sectionId) {
-    if (!SECTION_TITLES[sectionId]) return;
+    if (!SECTION_TITLES[sectionId] || !canView(sectionId)) return;
     if (activeSectionId === sectionId && !$('#sectionPage').classList.contains('hidden')) return;
     if (activeSectionId && activeSectionId !== sectionId) restoreSection();
     const section = document.getElementById(sectionId);
@@ -553,7 +755,7 @@
     $('#sectionPageBody').appendChild(section);
     $('#sectionPageTitle').textContent = SECTION_TITLES[sectionId].title;
     $('#sectionPageEyebrow').textContent = SECTION_TITLES[sectionId].eyebrow;
-    $('#sectionStockEdit').classList.toggle('hidden', sectionId !== 'stock');
+    $('#sectionStockEdit').classList.toggle('hidden', sectionId !== 'stock' || !isAdmin());
     $('#home').classList.add('hidden');
     $('#sectionPage').classList.remove('hidden');
     document.body.classList.add('section-open');
@@ -590,10 +792,14 @@
       showToast('No trips to download for this date.');
       return;
     }
-    const rows = [['Load date (YYYY-MM-DD)', 'Franchise name', 'Driver', 'Truck', 'Cylinder type', 'Cylinders sent', 'User-owned cylinders', 'Empty cylinders returned', 'My Empty used', 'MRB cylinders allocated', 'MRB cylinders returned', 'Rent per cylinder (INR)', 'Rent total (INR)']];
+    const header = ['Load date (YYYY-MM-DD)', 'Franchise name', 'Driver', 'Truck', 'Cylinder type', 'Cylinders sent', 'User-owned cylinders', 'Empty cylinders returned', 'My Empty used', 'MRB cylinders allocated', 'MRB cylinders returned'];
+    if (canView('rents')) header.push('Rent per cylinder (INR)', 'Rent total (INR)');
+    const rows = [header];
     trips.forEach((trip) => tripLines(trip).forEach((line) => {
       const rent = lineRent(line, trip.date);
-      rows.push([trip.date, franchiseName(line.franchiseId), trip.driver || '', trip.truck || '', `${line.size} Kg`, line.sent, line.userOwned, line.returnedEmpty, line.myEmpty, line.mrbAllocated, line.mrbReturned, rent.rate === null ? '' : rent.rate, rent.amount.toFixed(2)]);
+      const row = [trip.date, franchiseName(line.franchiseId), trip.driver || '', trip.truck || '', `${line.size} Kg`, line.sent, line.userOwned, line.returnedEmpty, line.myEmpty, line.mrbAllocated, line.mrbReturned];
+      if (canView('rents')) row.push(rent.rate === null ? '' : rent.rate, rent.amount.toFixed(2));
+      rows.push(row);
     }));
     const csv = '\uFEFF' + rows.map((row) => row.map(csvCell).join(',')).join('\r\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
@@ -610,17 +816,25 @@
 
   $('#todayText').textContent = `${new Date().toLocaleDateString(undefined, { weekday: 'long' })} at a glance`;
   $('#dateChip').textContent = new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-  $('#tripDate').value = todayISO();
-  render();
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     window.addEventListener('load', () => navigator.serviceWorker.register('./service-worker.js').catch((error) => console.warn('Could not register offline app support:', error)));
   }
-  window.addEventListener('focus', () => { checkTruckReminders(); renderTrucks(); });
+  window.addEventListener('focus', () => {
+    if (!currentProfile) return;
+    if (isAdmin()) void checkTruckReminders();
+    void loadSignedInUser(currentUser);
+  });
   window.setInterval(() => {
     if (document.hidden) return;
+    if (currentUser && !isAdmin()) {
+      void loadSignedInUser(currentUser);
+      return;
+    }
+    if (!isAdmin()) return;
     const notificationCount = state.truckNotifications.length;
-    checkTruckReminders();
-    if (state.truckNotifications.length !== notificationCount) renderTrucks();
+    void checkTruckReminders().then(() => {
+      if (state.truckNotifications.length !== notificationCount) renderTrucks();
+    });
   }, 60_000);
 
   $('#openTripTop').addEventListener('click', openTripForm);
@@ -661,8 +875,9 @@
     if ($('#rentFranchise').value) renderRentInputs(ratesAt($('#rentFranchise').value, $('#rentDate').value));
   });
 
-  $('#tripForm').addEventListener('submit', (event) => {
+  $('#tripForm').addEventListener('submit', async (event) => {
     event.preventDefault();
+    if (!isAdmin()) return;
     const form = new FormData(event.currentTarget);
     const loads = $$('.trip-load-card').map((card) => {
       const franchiseId = card.querySelector('.trip-load-franchise').value;
@@ -722,7 +937,7 @@
       if (counts.mrbAllocated) recordMovement({ type: 'allocation', tripId, sourceId: tripId, franchiseId: load.franchiseId, size, quantity: counts.mrbAllocated, idempotencyKey: `${tripId}:${load.franchiseId}:${size}:allocation`, reference: trip.truck });
       if (counts.mrbReturned) recordMovement({ type: 'return', tripId, sourceId: tripId, franchiseId: load.franchiseId, size, quantity: counts.mrbReturned, idempotencyKey: `${tripId}:${load.franchiseId}:${size}:return`, reference: trip.truck });
     }));
-    if (!saveState()) {
+    if (!(await saveState())) {
       state.trips = state.trips.filter((item) => item.id !== tripId);
       state.stockMovements = state.stockMovements.filter((item) => item.tripId !== tripId);
       return;
@@ -734,8 +949,9 @@
     showToast('Trip saved. MRB stock allocations are updated.');
   });
 
-  $('#franchiseForm').addEventListener('submit', (event) => {
+  $('#franchiseForm').addEventListener('submit', async (event) => {
     event.preventDefault();
+    if (!isAdmin()) return;
     const form = new FormData(event.currentTarget);
     const name = String(form.get('name')).trim();
     if (!name) return;
@@ -746,15 +962,16 @@
     } else {
       state.franchises.push({ id: `fr-${Date.now()}`, name, phone });
     }
-    saveState();
+    if (!(await saveState())) return;
     closeModal('franchiseModal');
     render();
     showToast(editingFranchiseId ? 'Franchise details updated.' : 'Franchise added.');
     editingFranchiseId = '';
   });
 
-  $('#stockForm').addEventListener('submit', (event) => {
+  $('#stockForm').addEventListener('submit', async (event) => {
     event.preventDefault();
+    if (!isAdmin()) return;
     const form = new FormData(event.currentTarget);
     const updatedStock = Object.fromEntries(SIZES.map((size) => [size, Number(form.get(`opening-${size}`) || 0)]));
     if (SIZES.some((size) => !Number.isSafeInteger(updatedStock[size]) || updatedStock[size] < allocatedMrbStock(size))) {
@@ -768,7 +985,7 @@
       if (difference) recordMovement({ type: 'adjustment', size, quantity: Math.abs(difference), direction: Math.sign(difference), idempotencyKey: `stock-edit:${Date.now()}:${size}`, reference: 'Manual stock edit' });
       state.mrbStock[size] = updatedStock[size];
     });
-    if (!saveState()) {
+    if (!(await saveState())) {
       state = JSON.parse(previousState);
       return;
     }
@@ -778,8 +995,9 @@
     showToast('MRB stocks updated.');
   });
 
-  $('#transferForm').addEventListener('submit', (event) => {
+  $('#transferForm').addEventListener('submit', async (event) => {
     event.preventDefault();
+    if (!isAdmin()) return;
     const form = new FormData(event.currentTarget);
     const fromFranchiseId = String(form.get('fromFranchiseId') || '');
     const toFranchiseId = String(form.get('toFranchiseId') || '');
@@ -796,7 +1014,7 @@
     const previousState = JSON.stringify(state);
     const id = `transfer-${crypto.randomUUID?.() || Date.now()}`;
     recordMovement({ type: 'transfer', fromFranchiseId, toFranchiseId, size, quantity, idempotencyKey: id, reference: String(form.get('reference') || '').trim() });
-    if (!saveState()) {
+    if (!(await saveState())) {
       state = JSON.parse(previousState);
       return;
     }
@@ -807,6 +1025,7 @@
 
   $('#truckForm').addEventListener('submit', async (event) => {
     event.preventDefault();
+    if (!isAdmin()) return;
     const form = new FormData(event.currentTarget);
     const truckData = {
       number: String(form.get('number')).trim(),
@@ -830,15 +1049,16 @@
         console.warn('Could not request notification permission:', error);
       }
     }
-    saveState();
+    if (!(await saveState())) return;
     closeModal('truckModal');
     render();
     showToast(editingTruckId ? 'Truck details updated.' : 'Truck added.');
     editingTruckId = '';
   });
 
-  $('#rentForm').addEventListener('submit', (event) => {
+  $('#rentForm').addEventListener('submit', async (event) => {
     event.preventDefault();
+    if (!isAdmin()) return;
     const form = new FormData(event.currentTarget);
     const franchiseId = String(form.get('franchiseId') || '');
     const effectiveDate = String(form.get('effectiveDate') || '');
@@ -864,7 +1084,7 @@
       state.rentAudit.push({ id: `rent-audit-${Date.now()}`, franchiseId, effectiveDate, oldRates: { ...existing.rates }, newRates: { ...rates }, changedAt: new Date().toISOString() });
       existing.rates = rates;
     } else state.rentHistory.push({ franchiseId, effectiveDate, rates });
-    if (!saveState()) {
+    if (!(await saveState())) {
       state = JSON.parse(previousState);
       return;
     }
@@ -875,7 +1095,7 @@
     showToast(existing ? 'Rent rates updated and audited.' : 'Rent saved from the selected date.');
   });
 
-  document.addEventListener('click', (event) => {
+  document.addEventListener('click', async (event) => {
     const closeButton = event.target.closest('[data-close]');
     if (closeButton) {
       closeModal(closeButton.dataset.close);
@@ -883,6 +1103,7 @@
     }
     const editFranchiseButton = event.target.closest('[data-edit-franchise]');
     if (editFranchiseButton) {
+      if (!isAdmin()) return;
       const franchise = state.franchises.find((item) => item.id === editFranchiseButton.dataset.editFranchise);
       if (!franchise) return;
       editingFranchiseId = franchise.id;
@@ -894,12 +1115,14 @@
     }
     const editRentButton = event.target.closest('[data-edit-rent-franchise]');
     if (editRentButton) {
+      if (!isAdmin()) return;
       const entry = state.rentHistory.find((item) => item.franchiseId === editRentButton.dataset.editRentFranchise && item.effectiveDate === editRentButton.dataset.editRentDate);
       if (entry) openRentForm(entry);
       return;
     }
     const editTruckButton = event.target.closest('[data-edit-truck]');
     if (editTruckButton) {
+      if (!isAdmin()) return;
       const truck = state.trucks.find((item) => item.id === editTruckButton.dataset.editTruck);
       if (!truck) return;
       editingTruckId = truck.id;
@@ -914,10 +1137,11 @@
     }
     const deleteTruckButton = event.target.closest('[data-delete-truck]');
     if (deleteTruckButton) {
+      if (!isAdmin()) return;
       const truck = state.trucks.find((item) => item.id === deleteTruckButton.dataset.deleteTruck);
       if (!truck || !window.confirm(`Remove truck ${truck.number}? Existing trips will stay saved.`)) return;
       state.trucks = state.trucks.filter((item) => item.id !== truck.id);
-      saveState();
+      if (!(await saveState())) return;
       render();
       showToast('Truck removed.');
       return;
@@ -929,6 +1153,7 @@
     }
     const deleteTripButton = event.target.closest('[data-delete-trip]');
     if (deleteTripButton) {
+      if (!isAdmin()) return;
       const trip = state.trips.find((item) => item.id === deleteTripButton.dataset.deleteTrip);
       if (!trip || !window.confirm('Remove this trip? Stock and rent totals will be recalculated, and its MRB movements will be reversed in the audit history.')) return;
       const previousState = JSON.stringify(state);
@@ -944,7 +1169,7 @@
         reference: `Reversal: ${trip.truck}`
       }));
       state.trips = state.trips.filter((item) => item.id !== trip.id);
-      if (!saveState()) {
+      if (!(await saveState())) {
         state = JSON.parse(previousState);
         return;
       }
@@ -954,10 +1179,11 @@
     }
     const deleteFranchiseButton = event.target.closest('[data-delete-franchise]');
     if (deleteFranchiseButton) {
+      if (!isAdmin()) return;
       const franchise = state.franchises.find((item) => item.id === deleteFranchiseButton.dataset.deleteFranchise);
       if (!franchise || !window.confirm(`Remove ${franchise.name}? Saved trip and rent history will stay in your records.`)) return;
       state.franchises = state.franchises.filter((item) => item.id !== franchise.id);
-      saveState();
+      if (!(await saveState())) return;
       render();
       showToast('Franchise removed.');
       return;
@@ -972,4 +1198,136 @@
       openTripDetail(event.target.dataset.openTrip);
     }
   });
+
+  async function invokeUserManagement(body) {
+    const { data, error } = await supabaseClient.functions.invoke('manage-users', { body });
+    if (error) {
+      let message = error.message;
+      try {
+        const detail = await error.context.json();
+        message = detail.error || message;
+      } catch {
+        // Keep the SDK error when the response does not contain JSON.
+      }
+      throw new Error(message);
+    }
+    if (data?.error) throw new Error(data.error);
+    return data;
+  }
+
+  function selectedPermissions(form) {
+    return [...form.querySelectorAll('input[name="permissions"]:checked')].map((input) => input.value);
+  }
+
+  async function refreshUserList() {
+    const list = $('#userList');
+    list.innerHTML = '<p class="stock-help">Loading users…</p>';
+    try {
+      const { users } = await invokeUserManagement({ action: 'list' });
+      list.innerHTML = users.length ? users.map((user) => {
+        if (user.is_admin) {
+          return `<article class="managed-user"><strong>${escapeHtml(user.email)}</strong><span>Administrator · all sections</span></article>`;
+        }
+        return `<form class="managed-user user-permission-form" data-user-id="${escapeHtml(user.user_id)}"><strong>${escapeHtml(user.email)}</strong><fieldset class="permission-options">${SECTIONS.map((section) => `<label><input type="checkbox" name="permissions" value="${section}" ${user.permissions.includes(section) ? 'checked' : ''}>${section === 'trips' ? 'Trips and load data' : section === 'stock' ? 'MRB stock' : section === 'franchises' ? 'Franchise records' : section === 'rents' ? 'Rent data' : 'Truck documents'}</label>`).join('')}</fieldset><button class="button button-light button-small" type="submit">Save permissions</button></form>`;
+      }).join('') : '<p class="stock-help">No invited users yet.</p>';
+    } catch (error) {
+      list.innerHTML = '';
+      $('#userManagementMessage').textContent = `Could not load users: ${error.message}`;
+    }
+  }
+
+  $('#loginForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!supabaseClient) return;
+    const form = new FormData(event.currentTarget);
+    setAuthMessage('Signing in…');
+    const { error } = await supabaseClient.auth.signInWithPassword({
+      email: String(form.get('email')).trim(),
+      password: String(form.get('password'))
+    });
+    if (error) setAuthMessage(`Sign-in failed: ${error.message}`);
+  });
+
+  $('#resetPassword').addEventListener('click', async () => {
+    if (!supabaseClient) return;
+    const email = String(new FormData($('#loginForm')).get('email') || '').trim();
+    if (!email) {
+      setAuthMessage('Enter your email address first, then choose this option.');
+      return;
+    }
+    const { error } = await supabaseClient.auth.resetPasswordForEmail(email, { redirectTo: window.location.href.split('#')[0] });
+    setAuthMessage(error ? `Could not send the password email: ${error.message}` : 'If the account exists, a password reset email has been sent.');
+  });
+
+  $('#passwordForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!supabaseClient || !currentUser) return;
+    const password = String(new FormData(event.currentTarget).get('password'));
+    const { error } = await supabaseClient.auth.updateUser({ password });
+    if (error) {
+      showToast(`Could not update password: ${error.message}`);
+      return;
+    }
+    closeModal('passwordModal');
+    event.currentTarget.reset();
+    showToast('Password updated.');
+  });
+
+  $('#changePassword').addEventListener('click', () => openModal('passwordModal'));
+  $('#signOut').addEventListener('click', async () => {
+    const { error } = await supabaseClient.auth.signOut();
+    if (error) showToast(`Could not sign out: ${error.message}`);
+  });
+
+  $('#manageUsers').addEventListener('click', async () => {
+    if (!isAdmin()) return;
+    $('#userManagementMessage').textContent = '';
+    openModal('usersModal');
+    await refreshUserList();
+  });
+
+  $('#inviteUserForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!isAdmin()) return;
+    const form = event.currentTarget;
+    const email = String(new FormData(form).get('email')).trim();
+    const permissions = selectedPermissions(form);
+    if (!permissions.length) {
+      $('#userManagementMessage').textContent = 'Select at least one section for the new user.';
+      return;
+    }
+    $('#userManagementMessage').textContent = 'Sending invitation…';
+    try {
+      const result = await invokeUserManagement({ action: 'invite', email, permissions });
+      $('#userManagementMessage').textContent = result.message;
+      form.reset();
+      await refreshUserList();
+    } catch (error) {
+      $('#userManagementMessage').textContent = `Could not invite user: ${error.message}`;
+    }
+  });
+
+  $('#userList').addEventListener('submit', async (event) => {
+    if (!event.target.matches('.user-permission-form')) return;
+    event.preventDefault();
+    if (!isAdmin()) return;
+    const form = event.target;
+    const button = form.querySelector('button[type="submit"]');
+    button.disabled = true;
+    $('#userManagementMessage').textContent = 'Saving permissions…';
+    try {
+      const result = await invokeUserManagement({
+        action: 'permissions',
+        userId: form.dataset.userId,
+        permissions: selectedPermissions(form)
+      });
+      $('#userManagementMessage').textContent = result.message;
+    } catch (error) {
+      $('#userManagementMessage').textContent = `Could not update permissions: ${error.message}`;
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  void bootAuthentication();
 })();

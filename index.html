@@ -16,7 +16,25 @@
   <link rel="stylesheet" href="mobile.css?v=4">
 </head>
 <body>
-  <div class="app-shell">
+  <main class="auth-gate" id="authGate">
+    <section class="auth-card" aria-labelledby="authTitle">
+      <a class="brand auth-brand" href="#" aria-label="MRB Transports">
+        <span class="brand-mark" aria-hidden="true">M</span>
+        <span><strong>MRB</strong><small>TRANSPORTS</small></span>
+      </a>
+      <p class="eyebrow">SECURE BUSINESS ACCESS</p>
+      <h1 id="authTitle">Sign in to MRB Transports</h1>
+      <p class="muted">Use the account invitation from your administrator.</p>
+      <form id="loginForm" class="auth-form">
+        <label>Email address<input name="email" type="email" autocomplete="username" required></label>
+        <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+        <button class="button button-primary" type="submit">Sign in</button>
+      </form>
+      <button class="text-button auth-reset" id="resetPassword" type="button">Forgot or need to set your password?</button>
+      <p class="auth-message" id="authMessage" role="status" aria-live="polite"></p>
+    </section>
+  </main>
+  <div class="app-shell hidden">
     <aside class="sidebar" aria-label="Main navigation">
       <a class="brand" href="#home" aria-label="MRB Transports home">
         <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M13 13h22v25H13zM18 8h12v5H18zM17 19h14M17 25h14M17 31h9"/><path d="M7 38h34"/></svg></span>
@@ -30,13 +48,17 @@
         <a class="nav-link" href="#rents" data-section="rents"><span>₹</span> Rent</a>
         <a class="nav-link" href="#trucks" data-section="trucks"><span>▰</span> Trucks</a>
       </nav>
-      <div class="sidebar-bottom"><span class="status-dot"></span><span>Saved on this device</span></div>
+      <div class="sidebar-bottom" id="syncStatus"><span class="status-dot"></span><span>Shared business data</span></div>
     </aside>
 
     <main class="main-content" id="home">
       <header class="topbar">
         <div class="mobile-brand"><span class="brand-mark small" aria-hidden="true">M</span><strong>MRB Transports</strong></div>
         <div class="today-label"><span class="sun-icon" aria-hidden="true">☀</span><span id="todayText">Good day</span></div>
+        <span class="account-email" id="accountEmail"></span>
+        <button class="button button-light button-small hidden" id="manageUsers" type="button">Manage users</button>
+        <button class="button button-light button-small" id="changePassword" type="button">Set password</button>
+        <button class="button button-light button-small" id="signOut" type="button">Sign out</button>
         <button class="button button-light top-stock" id="openStock"><span aria-hidden="true">✎</span> Edit MRB stocks</button>
         <button class="button button-primary top-add" id="openTripTop"><span aria-hidden="true">＋</span> Add trip</button>
       </header>
@@ -45,6 +67,7 @@
         <div><p class="eyebrow">YOUR TRANSPORT BUSINESS</p><h1>Good to see you<span class="period">.</span></h1><p class="muted">Here is what is happening with your cylinders today.</p></div>
         <div class="date-chip"><span class="calendar-icon" aria-hidden="true">▦</span><span id="dateChip"></span></div>
       </section>
+      <p class="access-notice hidden" id="noSectionAccess">No sections are enabled for this account. Contact your administrator.</p>
 
       <section class="stats-grid" aria-label="Business summary">
         <article class="stat-card stock-card"><div class="stat-top"><span class="stat-icon green" aria-hidden="true">▤</span><span class="stat-label">MY EMPTY CYLINDERS</span></div><strong class="stat-value" id="totalEmpty">0</strong><span class="stat-note">Across all sizes</span><span class="stat-decor" aria-hidden="true">▤</span></article>
@@ -92,7 +115,7 @@
         <div id="truckReminderBanner" class="truck-reminder-banner hidden" role="status"></div>
         <div id="truckList" class="truck-grid"></div>
       </section>
-      <footer class="app-footer"><span>MRB Transports</span><span><span class="status-dot"></span> Your data stays on this device</span></footer>
+      <footer class="app-footer"><span>MRB Transports</span><span><span class="status-dot"></span> Shared, permission-controlled data</span></footer>
     </main>
   </div>
 
@@ -172,7 +195,35 @@
       <div class="modal-actions"><button class="button button-light" type="button" data-close="franchiseModal">Cancel</button><button class="button button-primary" type="submit">Save franchise</button></div>
     </form>
   </dialog>
+  <dialog class="modal compact-modal" id="passwordModal">
+    <form id="passwordForm">
+      <div class="modal-heading"><div><p class="eyebrow">ACCOUNT SECURITY</p><h2>Set a new password</h2></div><button class="close-button" type="button" data-close="passwordModal" aria-label="Close">×</button></div>
+      <label>New password<input name="password" type="password" autocomplete="new-password" minlength="10" required></label>
+      <p class="stock-help">Use at least 10 characters.</p>
+      <div class="modal-actions"><button class="button button-light" type="button" data-close="passwordModal">Cancel</button><button class="button button-primary" type="submit">Update password</button></div>
+    </form>
+  </dialog>
+  <dialog class="modal user-modal" id="usersModal">
+    <section>
+      <div class="modal-heading"><div><p class="eyebrow">ACCESS CONTROL</p><h2>Manage users</h2></div><button class="close-button" type="button" data-close="usersModal" aria-label="Close">×</button></div>
+      <form id="inviteUserForm">
+        <label>Email address<input name="email" type="email" autocomplete="off" required></label>
+        <fieldset class="permission-options"><legend>Sections this user can view</legend>
+          <label><input type="checkbox" name="permissions" value="trips"> Trips and load data</label>
+          <label><input type="checkbox" name="permissions" value="stock"> MRB stock</label>
+          <label><input type="checkbox" name="permissions" value="franchises"> Franchise records</label>
+          <label><input type="checkbox" name="permissions" value="rents"> Rent data</label>
+          <label><input type="checkbox" name="permissions" value="trucks"> Truck documents</label>
+        </fieldset>
+        <div class="modal-actions"><button class="button button-primary" type="submit">Invite user</button></div>
+      </form>
+      <p class="auth-message" id="userManagementMessage" role="status" aria-live="polite"></p>
+      <div id="userList" class="user-list"></div>
+    </section>
+  </dialog>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="supabase-config.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

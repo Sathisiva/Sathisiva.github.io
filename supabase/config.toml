@@ -1,0 +1,4 @@
+project_id = "mrb-transports"
+
+[functions.manage-users]
+verify_jwt = true
