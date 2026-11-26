@@ -19,7 +19,7 @@ The workflow builds only the browser app into `dist`. It does not publish Supaba
 Complete this one-time setup before signing in. GitHub Pages alone cannot provide authentication or shared data.
 
 1. Create a Supabase project and open its **SQL Editor**. Run [`supabase/migrations/20261126000000_auth_and_section_permissions.sql`](./supabase/migrations/20261126000000_auth_and_section_permissions.sql).
-2. In Supabase **Authentication → Providers**, enable email/password sign-in and disable public sign-ups. In **URL Configuration**, set the site URL and allowed redirect URL to `https://sathisiva.github.io/MRB-Transports/`.
+2. In Supabase **Authentication → Providers**, enable email/password sign-in and disable public sign-ups. In **URL Configuration**, set the site URL and allowed redirect URL to `https://sathisiva.github.io/`.
 3. Create or invite the first administrator from **Authentication → Users**. In the SQL Editor, replace the example address below with that administrator's email and run:
 
    ```sql
@@ -38,7 +38,7 @@ Complete this one-time setup before signing in. GitHub Pages alone cannot provid
    ```powershell
    npx supabase login
    npx supabase link --project-ref YOUR_PROJECT_REF
-   npx supabase secrets set APP_URL=https://sathisiva.github.io/MRB-Transports/
+   npx supabase secrets set APP_URL=https://sathisiva.github.io/
    npx supabase functions deploy manage-users
    ```
 
