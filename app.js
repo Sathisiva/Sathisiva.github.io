@@ -51,12 +51,8 @@
       const link = document.querySelector(`.nav-link[data-section="${section}"]`);
       if (link) link.classList.toggle('hidden', !canView(section));
     });
-    document.querySelector('.stock-card')?.classList.toggle('hidden', !canView('stock') || !canView('trips'));
-    document.querySelectorAll('.stat-card:not(.stock-card)').forEach((card, index) => {
-      const section = ['trips', 'franchises', 'rents'][index];
-      card.classList.toggle('hidden', !canView(section) || (section === 'rents' && !canView('trips')));
-    });
     $('#noSectionAccess')?.classList.toggle('hidden', !currentProfile || isAdmin() || SECTIONS.some(canView));
+    document.querySelector('.sidebar')?.classList.toggle('admin-enabled', isAdmin());
     [
       ['openTripTop', 'trips'],
       ['emptyAddTrip', 'trips'],
@@ -70,7 +66,7 @@
       const button = document.getElementById(id);
       if (button) button.classList.toggle('hidden', !isAdmin() || !canView(section));
     });
-    $('#manageUsers')?.classList.toggle('hidden', !isAdmin());
+    $('#adminNavigation')?.classList.toggle('hidden', !isAdmin());
   }
 
   function migrateState(saved) {
@@ -118,6 +114,7 @@
   let editingFranchiseId = '';
   let editingTruckId = '';
   let editingRentKey = '';
+  let editingTripId = '';
   let activeSectionId = '';
   let activeSectionPlaceholder = null;
   let returnToSectionId = '';
@@ -379,6 +376,21 @@
     return true;
   }
 
+  function reverseTripMovements(tripId) {
+    const batchId = crypto.randomUUID?.() || Date.now();
+    state.stockMovements.filter((movement) => movement.sourceId === tripId).forEach((movement) => recordMovement({
+      type: movement.type,
+      tripId,
+      sourceId: tripId,
+      franchiseId: movement.franchiseId,
+      size: movement.size,
+      quantity: movement.quantity,
+      direction: -Number(movement.direction || 1),
+      idempotencyKey: `${movement.idempotencyKey}:reversal:${batchId}`,
+      reference: `Reversal: ${movement.reference || ''}`
+    }));
+  }
+
   function allocatedMrbStock(size) {
     return state.stockMovements.reduce((balance, movement) => {
       if (Number(movement.size) !== Number(size)) return balance;
@@ -420,16 +432,9 @@
     }).join('') : '<tr><td colspan="6">No MRB stock movements recorded yet.</td></tr>';
   }
 
-  function renderStats(trips) {
-    const stock = calculateStock();
-    $('#totalEmpty').textContent = SIZES.reduce((sum, size) => sum + stock[size], 0);
-    $('#tripCount').textContent = trips.length;
-    $('#franchiseCount').textContent = state.franchises.length;
-    $('#rentTotal').textContent = money(trips.reduce((sum, trip) => sum + tripSummary(trip).rent, 0));
-    $('.stock-card').classList.toggle('hidden', !canView('stock') || !canView('trips'));
-    $('.stat-card:nth-child(2)').classList.toggle('hidden', !canView('trips'));
-    $('.stat-card:nth-child(3)').classList.toggle('hidden', !canView('franchises'));
-    $('.stat-card:nth-child(4)').classList.toggle('hidden', !canView('rents') || !canView('trips'));
+  function visibleTrips() {
+    const sorted = [...state.trips].sort((a, b) => b.date.localeCompare(a.date) || state.trips.indexOf(b) - state.trips.indexOf(a));
+    return activeDate ? sorted.filter((trip) => trip.date === activeDate) : sorted.slice(0, 1);
   }
 
   function renderStock() {
@@ -448,30 +453,22 @@
   }
 
   function renderTrips() {
-    const filtered = [...state.trips].filter((trip) => !activeDate || trip.date === activeDate).sort((a, b) => b.date.localeCompare(a.date));
-    renderStats(filtered);
+    const filtered = visibleTrips();
     const list = $('#tripList');
-    $('#emptyTrips').classList.toggle('hidden', filtered.length > 0);
-    list.classList.toggle('hidden', filtered.length === 0);
-    const grouped = Object.groupBy ? Object.groupBy(filtered, (trip) => trip.date) : filtered.reduce((groups, trip) => {
-      (groups[trip.date] ||= []).push(trip);
-      return groups;
-    }, {});
-    list.innerHTML = Object.entries(grouped).map(([dateString, dateTrips]) => `<section class="trip-date-group">
-      <div class="trip-date-heading"><strong>${escapeHtml(formatDate(dateString, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</strong><span>${dateTrips.length} ${dateTrips.length === 1 ? 'trip' : 'trips'}</span></div>
-      ${dateTrips.map((trip) => {
-      const summary = tripSummary(trip);
-      const franchiseRows = (trip.loads || []).map((load) => {
-        const lines = tripLines({ loads: [load] });
-        const sizes = lines.map((line) => `${line.size}Kg: ${line.sent} sent (${line.mrbAllocated} MRB, ${line.userOwned} user-owned), ${line.returnedEmpty} empty back, ${line.myEmpty} My Empty, ${line.mrbReturned} MRB returned`).join(' · ');
-        return `<div class="trip-franchise-summary"><strong>${escapeHtml(franchiseName(load.franchiseId))}</strong><span>${sizes || 'No cylinders recorded'}</span></div>`;
+    const hasTrips = filtered.some((trip) => (trip.loads || []).length);
+    $('#tripTableWrap').classList.toggle('hidden', !hasTrips);
+    $('#emptyTrips').classList.toggle('hidden', hasTrips);
+    $('#tripHeading').textContent = activeDate ? `Trips on ${formatDate(activeDate)}` : 'Latest trip';
+    $('#tripViewLabel').textContent = activeDate ? `${filtered.length} ${filtered.length === 1 ? 'trip' : 'trips'}` : (filtered.length ? 'Most recent trip' : 'No trips yet');
+    list.innerHTML = filtered.flatMap((trip) => (trip.loads || []).map((load) => {
+      const quantities = SIZES.map((size) => {
+        const counts = load.cylinders?.[size] || {};
+        return `<td>${Number(counts.sent || 0)}</td><td>${Number(counts.returnedEmpty || 0)}</td>`;
       }).join('');
-      return `<article class="trip-row" data-open-trip="${escapeHtml(trip.id)}" tabindex="0" role="button" aria-label="View trip on ${escapeHtml(formatDate(trip.date))}">
-        <div class="trip-row-heading"><div class="trip-main"><div class="trip-name">Driver: ${escapeHtml(trip.driver || 'Not entered')}</div><div class="trip-details">Truck: ${escapeHtml(trip.truck || 'Not entered')} · ${summary.franchiseCount} ${summary.franchiseCount === 1 ? 'franchise' : 'franchises'}</div></div><div class="trip-moved">${canView('rents') ? `<strong>${money(summary.rent)}</strong>` : ''}${isAdmin() ? `<button class="icon-button" data-delete-trip="${escapeHtml(trip.id)}" title="Delete trip" aria-label="Delete trip">×</button>` : ''}</div></div>
-        <div class="trip-franchise-summaries">${franchiseRows}</div>
-      </article>`;
-      }).join('')}
-    </section>`).join('');
+      const tripId = escapeHtml(trip.id);
+      const actions = `<button class="button button-light button-small" type="button" data-view-trip="${tripId}">View</button>${isAdmin() ? `<button class="button button-light button-small" type="button" data-edit-trip="${tripId}">Edit</button><button class="button button-light button-small trip-delete-button" type="button" data-delete-trip="${tripId}">Delete</button>` : ''}`;
+      return `<tr><td>${escapeHtml(formatDate(trip.date))}</td><th scope="row">${escapeHtml(franchiseName(load.franchiseId))}</th><td>${escapeHtml(trip.driver || 'Not entered')}</td><td>${escapeHtml(trip.truck || 'Not entered')}</td>${quantities}<td><div class="trip-table-actions">${actions}</div></td></tr>`;
+    })).join('');
   }
 
   function renderFranchises() {
@@ -619,7 +616,7 @@
     $('#addTripFranchise').disabled = $$('.trip-load-card').length >= state.franchises.length;
   }
 
-  function addFranchiseLoad(selectedId = '') {
+  function addFranchiseLoad(selectedId = '', countsBySize = null) {
     const item = document.createElement('section');
     item.className = 'trip-load-card';
     item.innerHTML = `<div class="trip-load-head"><label>Franchise<select class="trip-load-franchise" required></select></label><button type="button" class="remove-load-button" aria-label="Remove this franchise load">Remove</button></div>
@@ -627,6 +624,16 @@
       <div class="trip-load-rows">${SIZES.map((size) => `<div class="trip-load-row"><strong>${size} Kg</strong><input type="number" min="0" step="1" value="0" name="sent-${size}" aria-label="${size} Kg total sent"><input type="number" min="0" step="1" value="0" name="returned-${size}" aria-label="${size} Kg empty returned"><input type="number" min="0" step="1" value="0" name="myEmpty-${size}" aria-label="${size} Kg My Empty used"><input type="number" min="0" step="1" value="0" name="mrb-${size}" aria-label="${size} Kg MRB cylinders loaded"><input type="number" min="0" step="1" value="0" name="mrbReturned-${size}" aria-label="${size} Kg MRB cylinders returned"></div>`).join('')}</div>`;
     const select = item.querySelector('select');
     renderFranchiseSelect(select, selectedId);
+    if (countsBySize) {
+      SIZES.forEach((size) => {
+        const counts = countsBySize[size] || {};
+        item.querySelector(`[name="sent-${size}"]`).value = Number(counts.sent || 0);
+        item.querySelector(`[name="returned-${size}"]`).value = Number(counts.returnedEmpty || 0);
+        item.querySelector(`[name="myEmpty-${size}"]`).value = Number(counts.myEmpty || 0);
+        item.querySelector(`[name="mrb-${size}"]`).value = Number(counts.mrbAllocated || 0);
+        item.querySelector(`[name="mrbReturned-${size}"]`).value = Number(counts.mrbReturned || 0);
+      });
+    }
     select.addEventListener('change', updateTripFranchiseOptions);
     item.querySelector('.remove-load-button').addEventListener('click', () => {
       if ($$('.trip-load-card').length === 1) {
@@ -675,6 +682,11 @@
     const modal = document.getElementById(id);
     if (typeof modal.close === 'function') modal.close();
     else modal.removeAttribute('open');
+    if (id === 'tripModal') {
+      editingTripId = '';
+      $('#tripModalTitle').textContent = 'Add a trip';
+      $('#saveTripButton').innerHTML = 'Save trip <span aria-hidden="true">→</span>';
+    }
   }
 
   function showToast(message) {
@@ -685,7 +697,7 @@
     toastTimer = setTimeout(() => toast.classList.remove('show'), 2600);
   }
 
-  function openTripForm() {
+  function openTripForm(trip = null) {
     if (!isAdmin()) return;
     if (!state.franchises.length) {
       showToast('Add a franchise first, then record a trip.');
@@ -693,9 +705,15 @@
       return;
     }
     $('#tripForm').reset();
-    $('#tripDate').value = todayISO();
+    editingTripId = trip?.id || '';
+    $('#tripModalTitle').textContent = editingTripId ? 'Edit trip' : 'Add a trip';
+    $('#saveTripButton').innerHTML = editingTripId ? 'Save changes <span aria-hidden="true">→</span>' : 'Save trip <span aria-hidden="true">→</span>';
+    $('#tripDate').value = trip?.date || todayISO();
+    $('#tripForm').elements.driver.value = trip?.driver || '';
+    $('#tripForm').elements.truck.value = trip?.truck || '';
     $('#tripFranchiseLoads').innerHTML = '';
-    addFranchiseLoad();
+    if (trip) trip.loads.forEach((load) => addFranchiseLoad(load.franchiseId, load.cylinders));
+    else addFranchiseLoad();
     openModal('tripModal');
   }
 
@@ -788,7 +806,7 @@
   }
 
   function exportCsv() {
-    const trips = [...state.trips].filter((trip) => !activeDate || trip.date === activeDate).sort((a, b) => a.date.localeCompare(b.date));
+    const trips = visibleTrips().sort((a, b) => a.date.localeCompare(b.date));
     if (!trips.length) {
       showToast('No trips to download for this date.');
       return;
@@ -807,7 +825,7 @@
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `MRB-Transport-trips-${activeDate || 'all-dates'}.csv`;
+    link.download = `MRB-Transport-trips-${activeDate || 'latest'}.csv`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -815,8 +833,7 @@
     showToast('Trip report downloaded.');
   }
 
-  $('#todayText').textContent = `${new Date().toLocaleDateString(undefined, { weekday: 'long' })} at a glance`;
-  $('#dateChip').textContent = new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  $('#todayText').textContent = 'Shared delivery records';
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     window.addEventListener('load', () => navigator.serviceWorker.register('./service-worker.js').catch((error) => console.warn('Could not register offline app support:', error)));
   }
@@ -838,8 +855,8 @@
     });
   }, 60_000);
 
-  $('#openTripTop').addEventListener('click', openTripForm);
-  $('#emptyAddTrip').addEventListener('click', openTripForm);
+  $('#openTripTop').addEventListener('click', () => openTripForm());
+  $('#emptyAddTrip').addEventListener('click', () => openTripForm());
   $$('.nav-link').forEach((link) => link.addEventListener('click', (event) => {
     event.preventDefault();
     const sectionId = link.dataset.section;
@@ -847,7 +864,6 @@
     else openSectionPage(sectionId);
   }));
   $('#backFromSection').addEventListener('click', closeSectionPage);
-  $('#viewAllTrips').addEventListener('click', () => { activeDate = ''; $('#dateFilter').value = ''; renderTrips(); document.getElementById('trips').scrollIntoView({ behavior: 'smooth' }); });
   $('#openFranchise').addEventListener('click', () => {
     editingFranchiseId = '';
     $('#franchiseForm').reset();
@@ -880,6 +896,12 @@
     event.preventDefault();
     if (!isAdmin()) return;
     const form = new FormData(event.currentTarget);
+    const wasEditing = Boolean(editingTripId);
+    const existingTripIndex = wasEditing ? state.trips.findIndex((trip) => trip.id === editingTripId) : -1;
+    if (wasEditing && existingTripIndex === -1) {
+      showToast('This trip could not be found. Refresh the page and try again.');
+      return;
+    }
     const loads = $$('.trip-load-card').map((card) => {
       const franchiseId = card.querySelector('.trip-load-franchise').value;
       const cylinders = emptyCylinderCounts();
@@ -914,40 +936,53 @@
           showToast(`${size} Kg MRB loaded cannot exceed the total sent.`);
           return;
         }
-        if (counts.mrbReturned > franchiseMrbStock(load.franchiseId, size) + counts.mrbAllocated) {
-          showToast(`${franchiseName(load.franchiseId)} does not hold that many ${size} Kg MRB cylinders.`);
-          return;
-        }
         requestedBySize[size] += counts.mrbAllocated;
       }
-    }
-    const shortage = SIZES.find((size) => requestedBySize[size] > availableMrbStock(size));
-    if (shortage) {
-      showToast(`Only ${availableMrbStock(shortage)} ${shortage} Kg MRB cylinders are available.`);
-      return;
     }
     if (!loads.some((load) => SIZES.some((size) => Object.values(load.cylinders[size]).some((count) => count > 0)))) {
       showToast('Enter at least one cylinder count.');
       return;
     }
-    const tripId = `trip-${crypto.randomUUID?.() || Date.now()}`;
-    const trip = { id: tripId, date: form.get('date'), driver: String(form.get('driver')).trim(), truck: String(form.get('truck')).trim(), loads };
-    state.trips.push(trip);
-    loads.forEach((load) => SIZES.forEach((size) => {
-      const counts = load.cylinders[size];
-      if (counts.mrbAllocated) recordMovement({ type: 'allocation', tripId, sourceId: tripId, franchiseId: load.franchiseId, size, quantity: counts.mrbAllocated, idempotencyKey: `${tripId}:${load.franchiseId}:${size}:allocation`, reference: trip.truck });
-      if (counts.mrbReturned) recordMovement({ type: 'return', tripId, sourceId: tripId, franchiseId: load.franchiseId, size, quantity: counts.mrbReturned, idempotencyKey: `${tripId}:${load.franchiseId}:${size}:return`, reference: trip.truck });
-    }));
-    if (!(await saveState())) {
-      state.trips = state.trips.filter((item) => item.id !== tripId);
-      state.stockMovements = state.stockMovements.filter((item) => item.tripId !== tripId);
+
+    const previousState = JSON.stringify(state);
+    const tripId = wasEditing ? editingTripId : `trip-${crypto.randomUUID?.() || Date.now()}`;
+    if (wasEditing) {
+      reverseTripMovements(tripId);
+      state.trips.splice(existingTripIndex, 1);
+    }
+    const rejectTrip = (message) => {
+      state = JSON.parse(previousState);
+      showToast(message);
+    };
+    for (const load of loads) {
+      for (const size of SIZES) {
+        const counts = load.cylinders[size];
+        if (counts.mrbReturned > franchiseMrbStock(load.franchiseId, size) + counts.mrbAllocated) {
+          rejectTrip(`${franchiseName(load.franchiseId)} does not hold that many ${size} Kg MRB cylinders.`);
+          return;
+        }
+      }
+    }
+    const shortage = SIZES.find((size) => requestedBySize[size] > availableMrbStock(size));
+    if (shortage) {
+      rejectTrip(`Only ${availableMrbStock(shortage)} ${shortage} Kg MRB cylinders are available.`);
       return;
     }
+    const trip = { id: tripId, date: form.get('date'), driver: String(form.get('driver')).trim(), truck: String(form.get('truck')).trim(), loads };
+    if (wasEditing) state.trips.splice(existingTripIndex, 0, trip);
+    else state.trips.push(trip);
+    const movementVersion = wasEditing ? `:edit-${crypto.randomUUID?.() || Date.now()}` : '';
+    loads.forEach((load) => SIZES.forEach((size) => {
+      const counts = load.cylinders[size];
+      if (counts.mrbAllocated) recordMovement({ type: 'allocation', tripId, sourceId: tripId, franchiseId: load.franchiseId, size, quantity: counts.mrbAllocated, idempotencyKey: `${tripId}:${load.franchiseId}:${size}:allocation${movementVersion}`, reference: trip.truck });
+      if (counts.mrbReturned) recordMovement({ type: 'return', tripId, sourceId: tripId, franchiseId: load.franchiseId, size, quantity: counts.mrbReturned, idempotencyKey: `${tripId}:${load.franchiseId}:${size}:return${movementVersion}`, reference: trip.truck });
+    }));
+    if (!(await saveState())) return;
     activeDate = '';
     $('#dateFilter').value = '';
     closeModal('tripModal');
     render();
-    showToast('Trip saved. MRB stock allocations are updated.');
+    showToast(wasEditing ? 'Trip updated. MRB stock allocations are updated.' : 'Trip saved. MRB stock allocations are updated.');
   });
 
   $('#franchiseForm').addEventListener('submit', async (event) => {
@@ -1102,6 +1137,18 @@
       closeModal(closeButton.dataset.close);
       return;
     }
+    const editTripButton = event.target.closest('[data-edit-trip]');
+    if (editTripButton) {
+      if (!isAdmin()) return;
+      const trip = state.trips.find((item) => item.id === editTripButton.dataset.editTrip);
+      if (trip) openTripForm(trip);
+      return;
+    }
+    const viewTripButton = event.target.closest('[data-view-trip]');
+    if (viewTripButton) {
+      openTripDetail(viewTripButton.dataset.viewTrip);
+      return;
+    }
     const editFranchiseButton = event.target.closest('[data-edit-franchise]');
     if (editFranchiseButton) {
       if (!isAdmin()) return;
@@ -1188,15 +1235,6 @@
       render();
       showToast('Franchise removed.');
       return;
-    }
-    const tripRow = event.target.closest('[data-open-trip]');
-    if (tripRow && !event.target.closest('button')) openTripDetail(tripRow.dataset.openTrip);
-  });
-
-  document.addEventListener('keydown', (event) => {
-    if ((event.key === 'Enter' || event.key === ' ') && event.target.matches('[data-open-trip]')) {
-      event.preventDefault();
-      openTripDetail(event.target.dataset.openTrip);
     }
   });
 

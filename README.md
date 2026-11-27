@@ -60,7 +60,8 @@ Complete this one-time setup before signing in. GitHub Pages alone cannot provid
 
 ## Features
 
-- Dashboard with trip, franchise, rent, and empty-stock summaries.
+- A focused dashboard showing the latest trip by default, with a date filter and a table row for each franchise load, including loaded and empty-return counts for every cylinder size.
+- Separate pages for trips, MRB stock, franchises, rent, and trucks. Administrator user access is kept in its own sidebar section.
 - A trip can contain loads for multiple franchises with counts for 4, 12, 17, 21, and 33 Kg cylinders.
 - Central MRB totals, franchise allocations, returns, transfers, stock validation, and movement audit history.
 - Effective-dated franchise rent rates and an audit of changes.

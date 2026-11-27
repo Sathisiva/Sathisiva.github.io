@@ -48,15 +48,18 @@
         <a class="nav-link" href="#rents" data-section="rents"><span>₹</span> Rent</a>
         <a class="nav-link" href="#trucks" data-section="trucks"><span>▰</span> Trucks</a>
       </nav>
+      <div class="sidebar-admin hidden" id="adminNavigation">
+        <p class="sidebar-section-label">ADMINISTRATION</p>
+        <button class="nav-link admin-nav-link" id="manageUsers" type="button"><span>♙</span> Users &amp; access</button>
+      </div>
       <div class="sidebar-bottom" id="syncStatus"><span class="status-dot"></span><span>Shared business data</span></div>
     </aside>
 
     <main class="main-content" id="home">
       <header class="topbar">
         <div class="mobile-brand"><span class="brand-mark small" aria-hidden="true">M</span><strong>MRB Transports</strong></div>
-        <div class="today-label"><span class="sun-icon" aria-hidden="true">☀</span><span id="todayText">Good day</span></div>
+        <div class="today-label"><span class="sun-icon" aria-hidden="true">☀</span><span id="todayText">MRB Transports</span></div>
         <span class="account-username" id="accountUsername"></span>
-        <button class="button button-light button-small hidden" id="manageUsers" type="button">Manage users</button>
         <button class="button button-light button-small" id="changePassword" type="button">Change password</button>
         <button class="button button-light button-small" id="signOut" type="button">Sign out</button>
         <button class="button button-light top-stock" id="openStock"><span aria-hidden="true">✎</span> Edit MRB stocks</button>
@@ -64,26 +67,27 @@
       </header>
 
       <section class="welcome-row">
-        <div><p class="eyebrow">YOUR TRANSPORT BUSINESS</p><h1>Good to see you<span class="period">.</span></h1><p class="muted">Here is what is happening with your cylinders today.</p></div>
-        <div class="date-chip"><span class="calendar-icon" aria-hidden="true">▦</span><span id="dateChip"></span></div>
+        <div><p class="eyebrow">DELIVERY RECORDS</p><h1>Latest trip<span class="period">.</span></h1><p class="muted">The newest trip is shown first. Choose a date to find another trip.</p></div>
       </section>
       <p class="access-notice hidden" id="noSectionAccess">No sections are enabled for this account. Contact your administrator.</p>
 
-      <section class="stats-grid" aria-label="Business summary">
-        <article class="stat-card stock-card"><div class="stat-top"><span class="stat-icon green" aria-hidden="true">▤</span><span class="stat-label">MY EMPTY CYLINDERS</span></div><strong class="stat-value" id="totalEmpty">0</strong><span class="stat-note">Across all sizes</span><span class="stat-decor" aria-hidden="true">▤</span></article>
-        <article class="stat-card"><div class="stat-top"><span class="stat-icon orange" aria-hidden="true">↗</span><span class="stat-label">TRIPS</span></div><strong class="stat-value" id="tripCount">0</strong><span class="stat-note">In selected dates</span></article>
-        <article class="stat-card"><div class="stat-top"><span class="stat-icon blue" aria-hidden="true">♧</span><span class="stat-label">FRANCHISES</span></div><strong class="stat-value" id="franchiseCount">0</strong><span class="stat-note">Places you deliver to</span></article>
-        <article class="stat-card"><div class="stat-top"><span class="stat-icon violet" aria-hidden="true">₹</span><span class="stat-label">TRIP RENT</span></div><strong class="stat-value" id="rentTotal">₹0</strong><span class="stat-note">For selected dates</span></article>
-      </section>
+      <article class="panel recent-panel latest-trip-panel" id="trips">
+        <div class="panel-heading"><div><p class="eyebrow">TRIP REGISTER</p><h2 id="tripHeading">Latest trip</h2></div></div>
+        <p class="stock-help">Each row is one franchise load. Cylinder columns show loaded and empty cylinders returned.</p>
+        <div class="filter-row"><label class="filter-label" for="dateFilter">Trip date</label><input type="date" id="dateFilter"><button class="button button-light button-small" id="clearFilter">Latest trip</button><span class="trip-view-label" id="tripViewLabel" aria-live="polite"></span><button class="button button-light button-small export-button" id="exportCsv"><span aria-hidden="true">⇩</span> Download CSV</button></div>
+        <div class="rent-table-wrap trip-table-wrap" id="tripTableWrap">
+          <table class="rent-table trip-table" aria-label="Latest trip franchise loads">
+            <thead>
+              <tr><th rowspan="2" scope="col">Date</th><th rowspan="2" scope="col">Franchise</th><th rowspan="2" scope="col">Driver</th><th rowspan="2" scope="col">Truck</th><th colspan="2" scope="colgroup">4 Kg</th><th colspan="2" scope="colgroup">12 Kg</th><th colspan="2" scope="colgroup">17 Kg</th><th colspan="2" scope="colgroup">21 Kg</th><th colspan="2" scope="colgroup">33 Kg</th><th rowspan="2" scope="col">Actions</th></tr>
+              <tr><th scope="col">Load</th><th scope="col">Empty</th><th scope="col">Load</th><th scope="col">Empty</th><th scope="col">Load</th><th scope="col">Empty</th><th scope="col">Load</th><th scope="col">Empty</th><th scope="col">Load</th><th scope="col">Empty</th></tr>
+            </thead>
+            <tbody id="tripList" aria-live="polite"></tbody>
+          </table>
+        </div>
+        <div class="empty-state hidden" id="emptyTrips"><span class="empty-icon" aria-hidden="true">↗</span><h3>No trips to show</h3><p>Add a trip to start tracking loads.</p><button class="button button-primary" id="emptyAddTrip">＋ Add a trip</button></div>
+      </article>
 
-      <section class="content-grid">
-        <article class="panel recent-panel" id="trips">
-          <div class="panel-heading"><div><p class="eyebrow">KEEP THINGS MOVING</p><h2>Recent trips</h2></div><div class="heading-actions"><button class="text-button" id="viewAllTrips">See all <span aria-hidden="true">→</span></button><button class="icon-button page-expand" data-open-section="trips" title="Open trips full page" aria-label="Open trips full page">↗</button></div></div>
-          <div class="filter-row"><label class="filter-label" for="dateFilter">Show trips for</label><input type="date" id="dateFilter"><button class="button button-light button-small" id="clearFilter">All dates</button><button class="button button-light button-small export-button" id="exportCsv"><span aria-hidden="true">⇩</span> Download CSV</button></div>
-          <div class="trip-list" id="tripList" aria-live="polite"></div>
-          <div class="empty-state hidden" id="emptyTrips"><span class="empty-icon" aria-hidden="true">↗</span><h3>No trips to show</h3><p>Add your first trip to start tracking cylinders.</p><button class="button button-primary" id="emptyAddTrip">＋ Add a trip</button></div>
-        </article>
-
+      <div id="sectionCatalogue" class="hidden">
         <aside class="panel stock-panel" id="stock">
           <div class="panel-heading"><div><p class="eyebrow">CENTRAL INVENTORY</p><h2>MRB Stocks</h2></div><div class="heading-actions"><button class="button button-light button-small" id="transferMrb">⇄ Transfer</button><button class="icon-button page-expand" data-open-section="stock" title="Open MRB Stocks full page" aria-label="Open MRB Stocks full page">↗</button></div></div>
           <p class="stock-help">Central totals, franchise allocations, returns, and available MRB cylinders.</p>
@@ -94,7 +98,6 @@
           <h3 class="history-heading">Stock movement history</h3>
           <div class="rent-table-wrap"><table class="rent-table"><thead><tr><th>Date</th><th>Movement</th><th>Franchise</th><th>Cylinder</th><th>Quantity</th><th>Reference</th></tr></thead><tbody id="stockHistoryList"></tbody></table></div>
         </aside>
-      </section>
 
       <section class="panel franchise-panel" id="franchises">
         <div class="panel-heading"><div><p class="eyebrow">YOUR PARTNERS</p><h2>Franchises</h2></div><div class="heading-actions"><button class="icon-button page-expand" data-open-section="franchises" title="Open franchises full page" aria-label="Open franchises full page">↗</button><button class="button button-light button-small" id="openFranchise"><span aria-hidden="true">＋</span> Add franchise</button></div></div>
@@ -115,6 +118,7 @@
         <div id="truckReminderBanner" class="truck-reminder-banner hidden" role="status"></div>
         <div id="truckList" class="truck-grid"></div>
       </section>
+      </div>
       <footer class="app-footer"><span>MRB Transports</span><span><span class="status-dot"></span> Shared, permission-controlled data</span></footer>
     </main>
   </div>
@@ -131,7 +135,7 @@
 
   <dialog class="modal" id="tripModal">
     <form id="tripForm" method="dialog">
-      <div class="modal-heading"><div><p class="eyebrow">NEW DELIVERY</p><h2>Add a trip</h2></div><button class="close-button" type="button" data-close="tripModal" aria-label="Close">×</button></div>
+      <div class="modal-heading"><div><p class="eyebrow">DELIVERY RECORD</p><h2 id="tripModalTitle">Add a trip</h2></div><button class="close-button" type="button" data-close="tripModal" aria-label="Close">×</button></div>
       <div class="form-grid">
         <label>Trip date<input type="date" name="date" id="tripDate" required></label>
         <label>Driver name<input name="driver" placeholder="e.g. Ramesh" required></label>
@@ -141,7 +145,7 @@
       <div id="tripFranchiseLoads" class="trip-franchise-loads"></div>
       <button class="button button-light button-small add-franchise-load" id="addTripFranchise" type="button">＋ Add another franchise</button>
       <div class="modal-note"><span aria-hidden="true">ⓘ</span> MRB loaded reduces central availability; MRB returned restores it. My Empty continues to update your existing empty stock.</div>
-      <div class="modal-actions"><button class="button button-light" type="button" data-close="tripModal">Cancel</button><button class="button button-primary" type="submit">Save trip <span aria-hidden="true">→</span></button></div>
+      <div class="modal-actions"><button class="button button-light" type="button" data-close="tripModal">Cancel</button><button class="button button-primary" id="saveTripButton" type="submit">Save trip <span aria-hidden="true">→</span></button></div>
     </form>
   </dialog>
 
