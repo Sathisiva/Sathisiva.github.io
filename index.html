@@ -14,6 +14,7 @@
   <title>MRB Transports | Cylinder & Trip Manager</title>
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="mobile.css?v=4">
+  <link rel="stylesheet" href="invoice.css">
 </head>
 <body>
   <main class="auth-gate" id="authGate">
@@ -141,6 +142,12 @@
         <label>Driver name<input name="driver" placeholder="e.g. Ramesh" required></label>
         <label>Truck number<input name="truck" list="truckChoices" placeholder="e.g. KA 01 AB 1234" required><datalist id="truckChoices"></datalist></label>
       </div>
+      <section class="invoice-scan" aria-labelledby="invoiceScanTitle">
+        <div class="invoice-scan-heading"><div><h3 id="invoiceScanTitle">Add from invoice</h3><p>Scan one invoice per franchise. Take a photo or choose an image; the photo stays on this device, and recognized details are not saved until you review the trip and select Save.</p></div><button class="button button-light button-small" id="scanInvoiceButton" type="button">▧ Scan invoice</button></div>
+        <input class="hidden" id="invoiceImageInput" type="file" accept="image/*" capture="environment">
+        <p class="invoice-scan-status" id="invoiceScanStatus" role="status" aria-live="polite"></p>
+        <img class="invoice-preview hidden" id="invoicePreview" alt="Selected invoice preview">
+      </section>
       <div class="load-heading"><div><h3>Franchise loads</h3><p>Add a franchise and enter cylinder counts.</p></div></div>
       <div id="tripFranchiseLoads" class="trip-franchise-loads"></div>
       <button class="button button-light button-small add-franchise-load" id="addTripFranchise" type="button">＋ Add another franchise</button>

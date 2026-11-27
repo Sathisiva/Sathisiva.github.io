@@ -115,6 +115,9 @@
   let editingTruckId = '';
   let editingRentKey = '';
   let editingTripId = '';
+  let ocrLibraryPromise = null;
+  let invoicePreviewUrl = '';
+  let invoiceScanGeneration = 0;
   let activeSectionId = '';
   let activeSectionPlaceholder = null;
   let returnToSectionId = '';
@@ -678,11 +681,23 @@
     else modal.setAttribute('open', '');
   }
 
+  function clearInvoicePreview() {
+    invoiceScanGeneration += 1;
+    $('#scanInvoiceButton').disabled = false;
+    $('#invoiceImageInput').value = '';
+    $('#invoiceScanStatus').textContent = '';
+    $('#invoicePreview').classList.add('hidden');
+    $('#invoicePreview').removeAttribute('src');
+    if (invoicePreviewUrl) URL.revokeObjectURL(invoicePreviewUrl);
+    invoicePreviewUrl = '';
+  }
+
   function closeModal(id) {
     const modal = document.getElementById(id);
     if (typeof modal.close === 'function') modal.close();
     else modal.removeAttribute('open');
     if (id === 'tripModal') {
+      clearInvoicePreview();
       editingTripId = '';
       $('#tripModalTitle').textContent = 'Add a trip';
       $('#saveTripButton').innerHTML = 'Save trip <span aria-hidden="true">→</span>';
@@ -711,10 +726,173 @@
     $('#tripDate').value = trip?.date || todayISO();
     $('#tripForm').elements.driver.value = trip?.driver || '';
     $('#tripForm').elements.truck.value = trip?.truck || '';
+    clearInvoicePreview();
     $('#tripFranchiseLoads').innerHTML = '';
     if (trip) trip.loads.forEach((load) => addFranchiseLoad(load.franchiseId, load.cylinders));
     else addFranchiseLoad();
     openModal('tripModal');
+  }
+
+  function parseInvoiceDate(text) {
+    const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    const datePattern = /\b(\d{4})[./-](\d{1,2})[./-](\d{1,2})\b|\b(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})\b/;
+    const candidates = [...lines.filter((line) => /\b(date|dated|invoice)\b/i.test(line)), ...lines];
+    for (const line of candidates) {
+      const match = line.match(datePattern);
+      if (!match) continue;
+      const year = Number(match[1] || match[6]);
+      const month = Number(match[2] || match[5]);
+      const day = Number(match[3] || match[4]);
+      const fullYear = year < 100 ? (year >= 70 ? 1900 + year : 2000 + year) : year;
+      const date = new Date(Date.UTC(fullYear, month - 1, day));
+      if (date.getUTCFullYear() === fullYear && date.getUTCMonth() === month - 1 && date.getUTCDate() === day) {
+        return `${fullYear}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      }
+    }
+    return '';
+  }
+
+  function normalizeInvoiceText(value) {
+    return value.toLowerCase().replace(/[^a-z0-9]/g, '');
+  }
+
+  function parseInvoiceCylinderCounts(text) {
+    const counts = Object.fromEntries(SIZES.map((size) => [size, { sent: 0, returnedEmpty: 0 }]));
+    const foundSizes = new Set();
+    const sizePattern = new RegExp(`(?:^|[^0-9])(${[...SIZES].sort((a, b) => b - a).join('|')})\\s*(?:k\\s*g|kgs?)?\\b`, 'i');
+    text.split(/\r?\n/).forEach((line) => {
+      const match = sizePattern.exec(line);
+      if (!match) return;
+      const size = Number(match[1]);
+      const remainder = line.slice(match.index + match[0].length);
+      const values = remainder.match(/\d+/g) || [];
+      if (!values.length) return;
+      const emptyMatch = /\b(empty|return(?:ed)?|received)\b/i.exec(remainder);
+      const loadMatch = /\b(load(?:ed)?|sent|full|issued|quantity|qty)\b/i.exec(remainder);
+      let sentValue = 0;
+      let emptyValue = 0;
+      if (emptyMatch) {
+        const beforeEmpty = remainder.slice(0, emptyMatch.index);
+        const sentValues = beforeEmpty.match(/\d+/g) || [];
+        if (loadMatch && loadMatch.index < emptyMatch.index) {
+          const loadValues = remainder.slice(loadMatch.index + loadMatch[0].length, emptyMatch.index).match(/\d+/g) || [];
+          sentValue = Number(loadValues[0] || 0);
+        } else {
+          sentValue = Number(sentValues[0] || 0);
+        }
+        const emptyValues = remainder.slice(emptyMatch.index + emptyMatch[0].length).match(/\d+/g) || [];
+        if (emptyValues.length) emptyValue = Number(emptyValues[0]);
+      } else if (loadMatch) {
+        const loadValues = remainder.slice(loadMatch.index + loadMatch[0].length).match(/\d+/g) || [];
+        sentValue = Number(loadValues[0] || 0);
+      } else {
+        sentValue = Number(values[0]);
+        if (values.length > 1) emptyValue = Number(values[1]);
+      }
+      counts[size] = { sent: sentValue, returnedEmpty: emptyValue };
+      foundSizes.add(size);
+    });
+    return { counts, foundSizes: [...foundSizes] };
+  }
+
+  function applyInvoiceScan(text) {
+    const date = parseInvoiceDate(text);
+    const invoiceCounts = parseInvoiceCylinderCounts(text);
+    const normalizedText = normalizeInvoiceText(text);
+    const franchise = state.franchises
+      .filter((item) => normalizeInvoiceText(item.name).length >= 3 && normalizedText.includes(normalizeInvoiceText(item.name)))
+      .sort((a, b) => b.name.length - a.name.length)[0];
+    if (date) $('#tripDate').value = date;
+
+    let targetCard = franchise
+      ? $$('.trip-load-card').find((card) => card.querySelector('.trip-load-franchise').value === franchise.id)
+      : null;
+    if (!targetCard && franchise) {
+      targetCard = $$('.trip-load-card').find((card) => !card.querySelector('.trip-load-franchise').value);
+      if (!targetCard) {
+        targetCard = addFranchiseLoad();
+      }
+      targetCard.querySelector('.trip-load-franchise').value = franchise.id;
+      targetCard.querySelector('.trip-load-franchise').dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    if (!targetCard && !franchise) {
+      targetCard = $$('.trip-load-card').find((card) => !card.querySelector('.trip-load-franchise').value) || addFranchiseLoad();
+    }
+    if (targetCard && invoiceCounts.foundSizes.length) {
+      invoiceCounts.foundSizes.forEach((size) => {
+        const counts = invoiceCounts.counts[size];
+        targetCard.querySelector(`[name="sent-${size}"]`).value = counts.sent;
+        targetCard.querySelector(`[name="returned-${size}"]`).value = counts.returnedEmpty;
+      });
+    }
+    const details = [];
+    if (date) details.push(`date ${formatDate(date)}`);
+    if (franchise) details.push(`franchise ${franchise.name}`);
+    if (invoiceCounts.foundSizes.length) details.push(`cylinder counts for ${invoiceCounts.foundSizes.map((size) => `${size} Kg`).join(', ')}`);
+    $('#invoiceScanStatus').textContent = details.length
+      ? `Read ${details.join('; ')}. Check the form fields and correct them before saving.`
+      : 'Could not confidently read a date, franchise, or cylinder quantity. Enter the details manually and check the photo.';
+    if (!franchise) $('#invoiceScanStatus').textContent += ' Select the correct franchise in the load form.';
+    if (!invoiceCounts.foundSizes.length) $('#invoiceScanStatus').textContent += ' No cylinder counts were recognized.';
+  }
+
+  function loadInvoiceOcrLibrary() {
+    if (window.Tesseract) return Promise.resolve(window.Tesseract);
+    if (ocrLibraryPromise) return ocrLibraryPromise;
+    ocrLibraryPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@6/dist/tesseract.min.js';
+      script.async = true;
+      script.onload = () => window.Tesseract
+        ? resolve(window.Tesseract)
+        : reject(new Error('The invoice text reader did not initialize.'));
+      script.onerror = () => reject(new Error('Could not load the invoice text reader. Check your internet connection and try again.'));
+      document.head.appendChild(script);
+    }).catch((error) => {
+      ocrLibraryPromise = null;
+      throw error;
+    });
+    return ocrLibraryPromise;
+  }
+
+  async function scanInvoiceImage(file) {
+    const status = $('#invoiceScanStatus');
+    const preview = $('#invoicePreview');
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      status.textContent = 'Choose an image file from the camera or your device.';
+      return;
+    }
+    if (invoicePreviewUrl) URL.revokeObjectURL(invoicePreviewUrl);
+    invoicePreviewUrl = URL.createObjectURL(file);
+    preview.src = invoicePreviewUrl;
+    preview.classList.remove('hidden');
+    $('#scanInvoiceButton').disabled = true;
+    const scanGeneration = ++invoiceScanGeneration;
+    status.textContent = 'Preparing to read the invoice on this device…';
+    let worker;
+    try {
+      const tesseract = await loadInvoiceOcrLibrary();
+      status.textContent = 'Reading invoice text on this device…';
+      worker = await tesseract.createWorker('eng');
+      const { data } = await worker.recognize(file);
+      if (scanGeneration !== invoiceScanGeneration || !$('#tripModal').open) return;
+      applyInvoiceScan(data.text || '');
+    } catch (error) {
+      console.error('Could not scan invoice image:', error);
+      if (scanGeneration === invoiceScanGeneration && $('#tripModal').open) {
+        status.textContent = `Could not read the invoice: ${error.message || 'try another photo or enter the details manually.'}`;
+      }
+    } finally {
+      if (worker) {
+        try {
+          await worker.terminate();
+        } catch (error) {
+          console.error('Could not stop the invoice text reader:', error);
+        }
+      }
+      if (scanGeneration === invoiceScanGeneration) $('#scanInvoiceButton').disabled = false;
+    }
   }
 
   function openTripDetail(tripId) {
@@ -883,6 +1061,18 @@
   $('#openRent').addEventListener('click', openRentForm);
   $('#transferMrb').addEventListener('click', openTransferForm);
   $('#addTripFranchise').addEventListener('click', () => addFranchiseLoad());
+  $('#tripModal').addEventListener('cancel', () => {
+    clearInvoicePreview();
+    editingTripId = '';
+    $('#tripModalTitle').textContent = 'Add a trip';
+    $('#saveTripButton').innerHTML = 'Save trip <span aria-hidden="true">→</span>';
+  });
+  $('#scanInvoiceButton').addEventListener('click', () => $('#invoiceImageInput').click());
+  $('#invoiceImageInput').addEventListener('change', (event) => {
+    const [file] = event.currentTarget.files;
+    void scanInvoiceImage(file);
+    event.currentTarget.value = '';
+  });
   $('#dateFilter').addEventListener('change', (event) => { activeDate = event.target.value; renderTrips(); });
   $('#clearFilter').addEventListener('click', () => { activeDate = ''; $('#dateFilter').value = ''; renderTrips(); });
   $('#exportCsv').addEventListener('click', exportCsv);

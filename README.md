@@ -63,11 +63,14 @@ Complete this one-time setup before signing in. GitHub Pages alone cannot provid
 - A focused dashboard showing the latest trip by default, with a date filter and a table row for each franchise load, including loaded and empty-return counts for every cylinder size.
 - Separate pages for trips, MRB stock, franchises, rent, and trucks. Administrator user access is kept in its own sidebar section.
 - A trip can contain loads for multiple franchises with counts for 4, 12, 17, 21, and 33 Kg cylinders.
+- Scan or upload one invoice image per franchise while adding a trip. In-browser OCR can prefill the date, matching franchise, cylinder sizes, loaded counts, and returned-empty counts; review and correct the form before saving. Images are processed on the device and are not uploaded or stored.
 - Central MRB totals, franchise allocations, returns, transfers, stock validation, and movement audit history.
 - Effective-dated franchise rent rates and an audit of changes.
 - Trip details, date filtering, and CSV export.
 - Truck document dates and expiry reminders.
 - Responsive layout and optional install as a Progressive Web App.
+
+Invoice scanning loads Tesseract.js and its English language data from jsDelivr when first used, so an internet connection is required. OCR accuracy depends on the photo and invoice layout; verify every recognized value and enter anything missing manually.
 
 ## Data, email, and backups
 

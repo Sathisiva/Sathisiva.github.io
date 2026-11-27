@@ -1,0 +1,9 @@
+.invoice-scan{margin:20px 0;padding:15px;background:#f7f9f7;border:1px solid var(--line);border-radius:12px}
+.invoice-scan-heading{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.invoice-scan-heading h3{margin:0;font:700 13px Manrope,sans-serif}
+.invoice-scan-heading p{max-width:620px;margin:5px 0 0;color:#7d8982;font-size:11px;line-height:1.55}
+.invoice-scan-heading .button{flex:none}
+.invoice-scan-status{margin:10px 0 0;color:var(--green);font-size:11px;line-height:1.5}
+.invoice-scan-status:empty{display:none}
+.invoice-preview{display:block;width:min(100%,480px);max-height:300px;object-fit:contain;object-position:left center;margin-top:12px;border:1px solid var(--line);border-radius:8px;background:#fff}
+@media(max-width:520px){.invoice-scan-heading{align-items:flex-start;flex-direction:column}.invoice-scan-heading .button{align-self:flex-start}}

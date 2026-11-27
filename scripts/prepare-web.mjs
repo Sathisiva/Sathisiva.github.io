@@ -8,6 +8,7 @@ const webFiles = [
   'index.html',
   'styles.css',
   'mobile.css',
+  'invoice.css',
   'app.js',
   'manifest.webmanifest',
   'favicon.svg',
