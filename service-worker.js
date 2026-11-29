@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mrb-transports-shell-v11';
+const CACHE_NAME = 'mrb-transports-shell-v12';
 const APP_FILES = [
   './',
   './index.html',
