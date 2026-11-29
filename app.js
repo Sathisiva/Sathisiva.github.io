@@ -648,6 +648,7 @@
     });
     $('#tripFranchiseLoads').appendChild(item);
     updateTripFranchiseOptions();
+    return item;
   }
 
   function renderRentInputs(values = null) {
@@ -765,75 +766,89 @@
       if (!match) return;
       const size = Number(match[1]);
       const remainder = line.slice(match.index + match[0].length);
-      const values = remainder.match(/\d+/g) || [];
-      if (!values.length) return;
-      const emptyMatch = /\b(empty|return(?:ed)?|received)\b/i.exec(remainder);
       const loadMatch = /\b(load(?:ed)?|sent|full|issued|quantity|qty)\b/i.exec(remainder);
-      let sentValue = 0;
-      let emptyValue = 0;
-      if (emptyMatch) {
-        const beforeEmpty = remainder.slice(0, emptyMatch.index);
-        const sentValues = beforeEmpty.match(/\d+/g) || [];
-        if (loadMatch && loadMatch.index < emptyMatch.index) {
-          const loadValues = remainder.slice(loadMatch.index + loadMatch[0].length, emptyMatch.index).match(/\d+/g) || [];
-          sentValue = Number(loadValues[0] || 0);
-        } else {
-          sentValue = Number(sentValues[0] || 0);
-        }
-        const emptyValues = remainder.slice(emptyMatch.index + emptyMatch[0].length).match(/\d+/g) || [];
-        if (emptyValues.length) emptyValue = Number(emptyValues[0]);
-      } else if (loadMatch) {
-        const loadValues = remainder.slice(loadMatch.index + loadMatch[0].length).match(/\d+/g) || [];
-        sentValue = Number(loadValues[0] || 0);
-      } else {
-        sentValue = Number(values[0]);
-        if (values.length > 1) emptyValue = Number(values[1]);
-      }
-      counts[size] = { sent: sentValue, returnedEmpty: emptyValue };
+      const quantityText = loadMatch ? remainder.slice(loadMatch.index + loadMatch[0].length) : remainder;
+      const values = quantityText.match(/\d+/g) || [];
+      if (!values.length) return;
+      const sentValue = Number(values[0]);
+      if (!Number.isSafeInteger(sentValue)) return;
+      counts[size] = { sent: sentValue, returnedEmpty: 0 };
       foundSizes.add(size);
     });
     return { counts, foundSizes: [...foundSizes] };
   }
 
-  function applyInvoiceScan(text) {
+  function parseInvoiceTruckNumber(text) {
+    const lines = text.toUpperCase().split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    const truckPattern = /(?:^|[^A-Z0-9])([A-Z]{2})[\s.-]*(\d{1,2})[\s.-]*([A-Z]{1,3})[\s.-]*(\d{1,4})(?=$|[^A-Z0-9])/g;
+    const candidatesInLines = (sourceLines) => {
+      const candidates = new Set();
+      sourceLines.forEach((line) => {
+        truckPattern.lastIndex = 0;
+        let match;
+        while ((match = truckPattern.exec(line))) {
+          candidates.add(`${match[1]} ${match[2].padStart(2, '0')} ${match[3]} ${match[4].padStart(4, '0')}`);
+        }
+      });
+      return candidates;
+    };
+    const labelledLines = lines.filter((line) => /\b(?:truck|vehicle|lorry|registration|reg\.?)\b/i.test(line));
+    const labelledCandidates = candidatesInLines(labelledLines);
+    if (labelledCandidates.size === 1) return [...labelledCandidates][0];
+    if (labelledCandidates.size > 1) return '';
+    const candidates = candidatesInLines(lines);
+    return candidates.size === 1 ? [...candidates][0] : '';
+  }
+
+  function parseInvoice(text) {
     const date = parseInvoiceDate(text);
     const invoiceCounts = parseInvoiceCylinderCounts(text);
+    const truckNumber = parseInvoiceTruckNumber(text);
     const normalizedText = normalizeInvoiceText(text);
     const franchise = state.franchises
       .filter((item) => normalizeInvoiceText(item.name).length >= 3 && normalizedText.includes(normalizeInvoiceText(item.name)))
       .sort((a, b) => b.name.length - a.name.length)[0];
-    if (date) $('#tripDate').value = date;
+    const missing = [];
+    if (!date) missing.push('trip date');
+    if (!franchise) missing.push('matching franchise');
+    if (!truckNumber) missing.push('unambiguous truck number');
+    if (!invoiceCounts.foundSizes.some((size) => invoiceCounts.counts[size].sent > 0)) {
+      missing.push('a loaded cylinder quantity');
+    }
+    return { date, franchise, truckNumber, invoiceCounts, missing };
+  }
 
-    let targetCard = franchise
-      ? $$('.trip-load-card').find((card) => card.querySelector('.trip-load-franchise').value === franchise.id)
-      : null;
-    if (!targetCard && franchise) {
+  function applyInvoiceScan(text) {
+    const invoice = parseInvoice(text);
+    if (invoice.missing.length) {
+      $('#invoiceScanStatus').textContent = `Invoice rejected: could not confidently read ${invoice.missing.join(', ')}. No trip fields were changed. Take a clear photo showing the invoice date, franchise, truck number, and loaded cylinder quantities.`;
+      return false;
+    }
+
+    $('#tripDate').value = invoice.date;
+    $('#tripForm').elements.truck.value = invoice.truckNumber;
+    let targetCard = $$('.trip-load-card')
+      .find((card) => card.querySelector('.trip-load-franchise').value === invoice.franchise.id);
+    if (!targetCard) {
       targetCard = $$('.trip-load-card').find((card) => !card.querySelector('.trip-load-franchise').value);
       if (!targetCard) {
         targetCard = addFranchiseLoad();
       }
-      targetCard.querySelector('.trip-load-franchise').value = franchise.id;
+      targetCard.querySelector('.trip-load-franchise').value = invoice.franchise.id;
       targetCard.querySelector('.trip-load-franchise').dispatchEvent(new Event('change', { bubbles: true }));
     }
-    if (!targetCard && !franchise) {
-      targetCard = $$('.trip-load-card').find((card) => !card.querySelector('.trip-load-franchise').value) || addFranchiseLoad();
-    }
-    if (targetCard && invoiceCounts.foundSizes.length) {
-      invoiceCounts.foundSizes.forEach((size) => {
-        const counts = invoiceCounts.counts[size];
-        targetCard.querySelector(`[name="sent-${size}"]`).value = counts.sent;
-        targetCard.querySelector(`[name="returned-${size}"]`).value = counts.returnedEmpty;
-      });
-    }
-    const details = [];
-    if (date) details.push(`date ${formatDate(date)}`);
-    if (franchise) details.push(`franchise ${franchise.name}`);
-    if (invoiceCounts.foundSizes.length) details.push(`cylinder counts for ${invoiceCounts.foundSizes.map((size) => `${size} Kg`).join(', ')}`);
-    $('#invoiceScanStatus').textContent = details.length
-      ? `Read ${details.join('; ')}. Check the form fields and correct them before saving.`
-      : 'Could not confidently read a date, franchise, or cylinder quantity. Enter the details manually and check the photo.';
-    if (!franchise) $('#invoiceScanStatus').textContent += ' Select the correct franchise in the load form.';
-    if (!invoiceCounts.foundSizes.length) $('#invoiceScanStatus').textContent += ' No cylinder counts were recognized.';
+    SIZES.forEach((size) => {
+      targetCard.querySelector(`[name="sent-${size}"]`).value = 0;
+      targetCard.querySelector(`[name="returned-${size}"]`).value = 0;
+    });
+    invoice.invoiceCounts.foundSizes.forEach((size) => {
+      targetCard.querySelector(`[name="sent-${size}"]`).value = invoice.invoiceCounts.counts[size].sent;
+    });
+    const loadedSizes = invoice.invoiceCounts.foundSizes
+      .filter((size) => invoice.invoiceCounts.counts[size].sent > 0)
+      .map((size) => `${size} Kg`);
+    $('#invoiceScanStatus').textContent = `Invoice accepted. Read date ${formatDate(invoice.date)}, franchise ${invoice.franchise.name}, truck ${invoice.truckNumber}, and loaded quantities for ${loadedSizes.join(', ')}. Empty returns are set to 0. Enter the driver, review the trip, and select Save.`;
+    return true;
   }
 
   function loadInvoiceOcrLibrary() {
@@ -891,7 +906,14 @@
           console.error('Could not stop the invoice text reader:', error);
         }
       }
-      if (scanGeneration === invoiceScanGeneration) $('#scanInvoiceButton').disabled = false;
+      if (scanGeneration === invoiceScanGeneration) {
+        $('#invoiceImageInput').value = '';
+        preview.classList.add('hidden');
+        preview.removeAttribute('src');
+        if (invoicePreviewUrl) URL.revokeObjectURL(invoicePreviewUrl);
+        invoicePreviewUrl = '';
+        $('#scanInvoiceButton').disabled = false;
+      }
     }
   }
 
